@@ -460,12 +460,6 @@ body.light-theme .move-variation { background: rgba(90, 110, 130, .08); }
     backdrop-filter: blur(20px) saturate(150%);
   }
 
-  /* Nudge the flip control toward the newly freed central space. */
-  .board-panel #flipBtn {
-    margin-right: 10px;
-    transform: translateX(-12px);
-  }
-
   .moves-panel { padding: 18px; }
   .moves-panel .move-list {
     height: calc(min(66vh,620px) + 95px);
@@ -506,12 +500,6 @@ body.light-theme .board-panel .player-row {
     justify-content: center !important;
     gap: 12px;
     transform: none !important;
-  }
-
-  /* The flip button sits just to the right of the board, not at the far edge. */
-  .board-panel #flipBtn {
-    transform: translateX(-82px) !important;
-    margin-right: 0;
   }
 
   /* Use the available right-side room for the Move Widget without changing text sizing. */
@@ -975,3 +963,115 @@ body.light-theme .details-dialog label { color: #566273; }
 .board-panel .game-heading .eyebrow {
   letter-spacing: 1.6px;
 }
+
+
+/* v3.2.16 — Stockfish MultiPV and centered pointer dragging */
+.engine-lines {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--border, rgba(255,255,255,.10));
+  border-radius: 14px;
+  background: var(--panel-bg, rgba(255,255,255,.035));
+}
+.engine-lines[hidden] { display: none !important; }
+.engine-lines-heading, .engine-lines-count {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.engine-lines-toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--muted, #9aa); }
+.engine-lines-toggle input { accent-color: var(--accent, #1db954); }
+.engine-lines-count { margin-top: 12px; color: var(--muted, #9aa); }
+.engine-lines-count output {
+  min-width: 28px;
+  padding: 3px 7px;
+  border-radius: 7px;
+  text-align: center;
+  color: var(--text, #fff);
+  background: rgba(128,128,128,.16);
+  font-weight: 700;
+}
+#engineLinesCount { width: 100%; margin: 8px 0 10px; accent-color: var(--accent, #1db954); cursor: pointer; }
+.engine-lines-list { display: grid; gap: 7px; }
+/* Keep one fixed-height row per configured MultiPV line so live PV updates
+   never push the move list and controls below the panel up and down. */
+.engine-line { display: grid; grid-template-columns: 18px minmax(0,1fr) auto; gap: 6px; align-items: center; height: 22.1px; min-height: 22.1px; max-height: 22.1px; font-size: 13px; line-height: 22.1px; overflow: hidden; }
+.engine-line-number { color: var(--accent, #1db954); font-weight: 700; }
+.engine-line-moves { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text, #fff); }
+.engine-line-eval { color: var(--muted, #9aa); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.engine-lines-empty { color: var(--muted, #9aa); font-size: 13px; line-height: 1.7; }
+.piece-dragging { cursor: grabbing !important; user-select: none; touch-action: none; }
+.piece { touch-action: none; }
+.flip-board-control { margin-left: 4px; }
+.board-controls { flex-wrap: wrap; }
+
+/* v3.2.16 follow-up — move Stockfish lines into Moves and keep settings accessible */
+.moves-panel .engine-lines {
+  margin: 0 0 14px;
+  padding: 11px 12px;
+}
+.moves-panel .engine-lines-heading { margin-bottom: 8px; }
+.moves-panel .engine-lines-list { display: grid; grid-template-rows: repeat(var(--engine-line-count, 3), 22.1px); gap: 7px; height: auto; max-height: none; overflow: hidden; }
+.engine-lines-settings-dialog { width: min(100%, 480px); }
+.engine-lines-settings-content { padding: 4px 2px 2px; }
+.engine-lines-settings-content .settings-line-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  color: var(--text, #fff);
+  font-size: 14px;
+}
+.engine-lines-settings-content .engine-lines-count { margin-top: 18px; }
+.engine-lines-settings-content #engineLinesCount { margin: 12px 0 14px; }
+.engine-lines-settings-content .small-note { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.board-controls #flipBtn { margin-left: 2px; transform: none !important; }
+
+
+
+/* v3.2.16 — independent Stockfish analysis depth control */
+.engine-lines-settings-content .engine-depth-setting { margin-top: 20px; }
+.engine-lines-settings-content #engineAnalysisDepth { width: 100%; margin: 12px 0 14px; accent-color: var(--accent, #1db954); cursor: pointer; }
+#copyFenBtn { white-space: nowrap; }
+
+
+/* v3.2.17 — unified slim green scrollbars and My Games folders */
+:where(.engine-lines-list, .details-dialog, .settings-dialog, .settings-modal, .games-dialog .saved-games, .saved-games, .party-comments-text, textarea, .moves-panel .move-list) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--green) transparent;
+}
+:where(.engine-lines-list, .details-dialog, .settings-dialog, .settings-modal, .games-dialog .saved-games, .saved-games, .party-comments-text, textarea, .moves-panel .move-list)::-webkit-scrollbar { width: 6px; height: 6px; }
+:where(.engine-lines-list, .details-dialog, .settings-dialog, .settings-modal, .games-dialog .saved-games, .saved-games, .party-comments-text, textarea, .moves-panel .move-list)::-webkit-scrollbar-track { background: transparent; }
+:where(.engine-lines-list, .details-dialog, .settings-dialog, .settings-modal, .games-dialog .saved-games, .saved-games, .party-comments-text, textarea, .moves-panel .move-list)::-webkit-scrollbar-thumb { background: var(--green); border-radius: 8px; }
+.games-folder-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin:0 0 11px; flex:0 0 auto; }
+.games-folder-toolbar select { flex:1 1 150px; min-width:130px; }
+.games-folder-toolbar button { white-space:nowrap; }
+.games-folder-toolbar button:disabled { opacity:.42; cursor:not-allowed; }
+.saved-game-folder-select { flex:0 0 112px; max-width:130px; min-width:0; padding:6px 5px; font-size:11px; }
+.saved-game { min-width:0; }
+@media(max-width:520px) {
+  .games-folder-toolbar { gap:5px; }
+  .games-folder-toolbar button { padding:7px 8px; font-size:11px; }
+  .saved-game-folder-select { flex-basis:88px; max-width:96px; }
+}
+
+
+/* v3.2.18 — global page scrollbar matches the slim green in-panel scrollbars */
+html { scrollbar-width: thin; scrollbar-color: var(--green) transparent; }
+html::-webkit-scrollbar, body::-webkit-scrollbar { width: 6px; height: 6px; }
+html::-webkit-scrollbar-track, body::-webkit-scrollbar-track { background: transparent; }
+html::-webkit-scrollbar-thumb, body::-webkit-scrollbar-thumb { background: var(--green); border-radius: 8px; }
+html::-webkit-scrollbar-thumb:hover, body::-webkit-scrollbar-thumb:hover { background: var(--accent, var(--green)); }
+
+
+/* Position annotations and move context menu (v3.2.19). */
+.square.annotation-red { background: #d94b4b !important; }
+.square.annotation-green { background: #35a66a !important; }
+.move-context-menu { position: fixed; z-index: 10050; min-width: 168px; padding: 5px; border: 1px solid var(--line); border-radius: 9px; background: #292723; box-shadow: 0 10px 32px #0009; }
+.move-context-menu button { display: block; width: 100%; padding: 9px 11px; border: 0; border-radius: 6px; background: transparent; color: #ffaaa0; text-align: left; font-weight: 700; }
+.move-context-menu button:hover, .move-context-menu button:focus { outline: none; background: #49302e; }
+
+.move-context-menu .move-context-cancel { color: var(--text); }
+.move-context-menu .move-context-cancel:hover { background: #3a3834; }

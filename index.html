@@ -18,6 +18,12 @@
       <section class="database-panel panel games-dialog" role="dialog" aria-modal="false" aria-labelledby="gamesDialogTitle">
         <div class="games-popover-heading"><h2 id="gamesDialogTitle">My games</h2><div class="games-dialog-actions"><span class="subtle" id="gameCount">0 saved</span><button id="gamesModalCloseBtn" class="icon-btn" type="button" aria-label="Close">×</button></div></div>
         <div class="db-tools"><input id="searchInput" placeholder="Search players, event, notes…"><button id="backupBtn" class="btn ghost compact">Backup</button><input id="backupInput" type="file" accept=".json" hidden></div>
+        <div class="games-folder-toolbar">
+          <select id="gamesFolderFilter" aria-label="Фильтр по папкам"><option value="all">Все партии</option><option value="none">Без папки</option></select>
+          <button id="createGamesFolderBtn" class="btn ghost compact" type="button">＋ Папка</button>
+          <button id="renameGamesFolderBtn" class="btn ghost compact" type="button" disabled>Переименовать</button>
+          <button id="deleteGamesFolderBtn" class="btn ghost compact" type="button" disabled>Удалить</button>
+        </div>
         <div id="savedGames" class="saved-games"><div class="empty">No saved games yet.</div></div>
       </section>
     </div>
@@ -25,6 +31,7 @@
   <div class="top-actions">
     <button id="newGameBtn" class="btn ghost">New game</button>
     <button id="engineModalOpenBtn" class="btn primary">Play vs Stockfish</button>
+    <button id="copyFenBtn" class="btn ghost" type="button" title="Скопировать FEN текущей позиции">FEN</button>
     <button id="importBtn" class="btn ghost">Import PGN</button>
     <button id="exportBtn" class="btn ghost">Export PGN</button>
     <button id="settingsModalOpenBtn" class="icon-btn settings-open-btn" type="button" title="Настройки" aria-label="Открыть настройки">⚙</button>
@@ -37,7 +44,7 @@
     <div class="tools-actions">
       <button id="analyzeBtn" class="btn primary full" type="button">Анализировать</button>
       <button id="detailsModalOpenBtn" class="btn ghost full" type="button">Game Details</button>
-      <button id="flipBtn" class="btn ghost full" type="button" title="Перевернуть доску" aria-label="Перевернуть доску">⇅ Перевернуть доску</button>
+      <button id="engineSettingsOpenBtn" class="btn ghost full" type="button">Настройки Stockfish</button>
       <button id="resignBtn" class="resign-btn full" type="button" hidden>Сдаться</button>
     </div>
     <p class="tools-note">Дополнительные инструменты появятся здесь.</p>
@@ -54,7 +61,7 @@
         <div id="board" class="board" aria-label="Chess board"></div>
         <div class="player-row white-player"><span class="avatar">♔</span><span id="whiteName">White</span><span id="whiteMaterial" class="material-advantage"></span><span class="player-tag">WHITE</span></div>
         <div class="board-controls">
-          <button id="firstBtn" class="control-btn" title="First move">|◀</button><button id="backBtn" class="control-btn" title="Previous move">‹</button><button id="forwardBtn" class="control-btn" title="Next move">›</button><button id="lastBtn" class="control-btn" title="Last move">▶|</button><span class="move-counter" id="moveCounter">Start position</span>
+          <button id="firstBtn" class="control-btn" title="First move">|◀</button><button id="backBtn" class="control-btn" title="Previous move">‹</button><button id="forwardBtn" class="control-btn" title="Next move">›</button><button id="lastBtn" class="control-btn" title="Last move">▶|</button><button id="flipBtn" class="control-btn flip-board-control" type="button" title="Перевернуть доску" aria-label="Перевернуть доску">⇅</button><span class="move-counter" id="moveCounter">Start position</span>
         </div>
         <div id="status" class="status">White to move</div>
       </div>
@@ -66,6 +73,10 @@
 
   <aside class="moves-panel panel">
     <div class="section-title"><h2>Moves</h2><span class="subtle">English notation · SAN</span></div>
+    <section class="engine-lines panel" aria-label="Линии Stockfish">
+      <div class="engine-lines-heading"><strong>Линии Stockfish</strong></div>
+      <div id="engineLinesList" class="engine-lines-list"><div class="engine-lines-empty">Ожидание анализа…</div></div>
+    </section>
     <div id="moveList" class="move-list"><div class="empty">Moves will appear here.</div></div>
     <section class="party-comments panel" aria-labelledby="partyCommentsTitle">
       <div class="party-comments-heading">
@@ -89,6 +100,20 @@
           <div class="save-field"><button id="saveBtn" class="btn primary full">Save to my database</button><div class="small-note">Games are stored in this browser on this device (localStorage).</div></div>
         </div>
       </section>
+    </section>
+  </div>
+
+  <div id="engineLinesSettingsModal" class="modal-backdrop" hidden>
+    <section class="details-dialog panel engine-lines-settings-dialog" role="dialog" aria-modal="true" aria-labelledby="engineLinesSettingsTitle">
+      <div class="section-title"><h2 id="engineLinesSettingsTitle">Настройки Stockfish</h2><button id="engineLinesSettingsCloseBtn" class="icon-btn" type="button" aria-label="Закрыть">×</button></div>
+      <div class="engine-lines-settings-content">
+        <label class="engine-lines-toggle settings-line-toggle"><input id="engineLinesEnabled" type="checkbox" checked> Показывать линии Stockfish</label>
+        <div class="engine-lines-count"><span>Количество линий</span><output id="engineLinesCountValue">3</output></div>
+        <input id="engineLinesCount" type="range" min="1" max="5" step="1" value="3" aria-label="Количество линий Stockfish">
+        <div class="engine-lines-count engine-depth-setting"><span>Глубина анализа</span><output id="engineAnalysisDepthValue">20</output></div>
+        <input id="engineAnalysisDepth" type="range" min="5" max="30" step="1" value="20" aria-label="Глубина анализа Stockfish">
+        <p class="small-note">Глубина анализа не зависит от сложности игры против Stockfish. Анализ обновляется автоматически при изменении позиции и после изменения настроек.</p>
+      </div>
     </section>
   </div>
 

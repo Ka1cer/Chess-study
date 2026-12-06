@@ -1,3 +1,7 @@
+Chess Study v3.2.19 — position annotations and move actions
+
+Changes: arrows and square marks are stored per move-tree position; left-click on the board clears annotations for the current position; right-click-drag draws arrows; right-click on a square cycles red, green, and clear; right-click on a move opens an actions menu with Delete move and Cancel. Deleting a move removes its continuation while preserving sibling variations.
+
 Chess Study v3.1.1 — analysis graph, settings controls, audio, pieces and Stockfish
 
 1. Extract this folder anywhere.
@@ -40,3 +44,9 @@ If browser audio is blocked, click/tap once on the page and then make or navigat
 - Анализ выполняется в отдельном Worker и не перехватывает управление игровым движком.
 
 Если браузер блокирует воспроизведение звука, один раз нажмите на страницу, а затем сделайте ход или перейдите к другому ходу партии.
+
+
+v3.2.16 (working patch)
+- Replaced native HTML drag-and-drop with centered Pointer Events dragging.
+- Added Stockfish MultiPV lines (1–5) with show/hide control.
+- Moved board flip control beside the last-position navigation button.

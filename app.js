@@ -68,10 +68,26 @@
 
 
   let dragFrom = null;
+  let activePointerDrag = null;
+  let suppressNextBoardClick = false;
+  let suppressNextSquareClick = false;
+  let engineLinesEnabled = true;
+  let engineLinesCount = 3;
+  let engineAnalysisDepth = (() => {
+    try {
+      const saved = Number(localStorage.getItem("chess-study-analysis-depth"));
+      return Number.isFinite(saved) && saved >= 5 && saved <= 30 ? Math.round(saved) : 20;
+    } catch { return 20; }
+  })();
+  let engineLines = [];
+  let evaluationInfoDepth = 0;
+  let engineLineDepths = [];
 
   let rightMouseFrom = null;
 
   let arrows = [];
+  const annotationsByPosition = new Map();
+  let activeAnnotationPosition = null;
 
   let toastTimer = null;
 
@@ -1105,6 +1121,30 @@
     frame.insertAdjacentElement("afterend", bottomRow);
   }
 
+  function getAnnotationPositionKey() {
+    return currentNode && currentNode.id ? currentNode.id : moveTree.root.id;
+  }
+
+  function getCurrentAnnotations() {
+    const key = getAnnotationPositionKey();
+    if (!annotationsByPosition.has(key)) annotationsByPosition.set(key, { arrows: [], squares: {} });
+    return annotationsByPosition.get(key);
+  }
+
+  function syncAnnotationsForCurrentPosition() {
+    const key = getAnnotationPositionKey();
+    activeAnnotationPosition = key;
+    const annotations = getCurrentAnnotations();
+    arrows = annotations.arrows;
+  }
+
+  function clearCurrentAnnotations() {
+    const annotations = getCurrentAnnotations();
+    annotations.arrows = [];
+    annotations.squares = {};
+    arrows = annotations.arrows;
+  }
+
   function renderBoard() {
 
     const board = $("board");
@@ -1117,6 +1157,7 @@
 
     if (!board) return;
 
+    syncAnnotationsForCurrentPosition();
     ensureBoardFrame();
     updatePlayerRows();
 
@@ -1179,6 +1220,9 @@
           square.classList.add("last-move");
 
         }
+        const squareMark = getCurrentAnnotations().squares[sq];
+        if (squareMark === "red") square.classList.add("annotation-red");
+        else if (squareMark === "green") square.classList.add("annotation-green");
 
 
 
@@ -1235,96 +1279,62 @@
           }
 
 
-          piece.draggable = true;
-
+          piece.draggable = false;
           piece.dataset.from = sq;
-
-
-
-          piece.addEventListener("dragstart", e => {
-
-            if (e.button !== 0) {
-
-              e.preventDefault();
-
+          piece.addEventListener("pointerdown", event => {
+            if (event.button !== 0 || activePointerDrag || pieceAtSquare.color !== game.turn()) return;
+            if (selected === sq) {
+              event.preventDefault();
+              const annotations = getCurrentAnnotations();
+              if (annotations.arrows.length || Object.keys(annotations.squares).length) clearCurrentAnnotations();
+              selected = null;
+              legalTargets = [];
+              suppressNextSquareClick = true;
+              setTimeout(() => { suppressNextSquareClick = false; }, 0);
+              renderBoard();
               return;
-
             }
-
-
-
+            event.preventDefault();
             dragFrom = sq;
-
             selected = sq;
-
-            legalTargets = game.moves({
-
-              square: sq,
-
-              verbose: true
-
-            }).map(move => move.to);
-
-
-
-            e.dataTransfer.setData("text/plain", sq);
-
-            e.dataTransfer.effectAllowed = "move";
-
+            legalTargets = game.moves({ square: sq, verbose: true }).map(move => move.to);
+            const rect = piece.getBoundingClientRect();
+            const floating = piece;
+            floating.classList.add("piece-dragging");
+            floating.style.position = "fixed";
+            floating.style.left = `${event.clientX - rect.width / 2}px`;
+            floating.style.top = `${event.clientY - rect.height / 2}px`;
+            floating.style.width = `${rect.width}px`;
+            floating.style.height = `${rect.height}px`;
+            floating.style.margin = "0";
+            floating.style.zIndex = "99999";
+            floating.style.pointerEvents = "none";
+            floating.style.transform = "none";
+            document.body.appendChild(floating);
+            activePointerDrag = { from: sq, pointerId: event.pointerId, element: floating };
+            renderBoard();
+            floating.style.position = "fixed";
+            floating.style.left = `${event.clientX - rect.width / 2}px`;
+            floating.style.top = `${event.clientY - rect.height / 2}px`;
+            floating.style.width = `${rect.width}px`;
+            floating.style.height = `${rect.height}px`;
+            floating.style.zIndex = "99999";
+            floating.style.pointerEvents = "none";
           });
-
-
-
-          piece.addEventListener("dragend", () => {
-
-            dragFrom = null;
-
-          });
-
-
-
+          if (activePointerDrag && activePointerDrag.from === sq) piece.style.visibility = "hidden";
           square.appendChild(piece);
 
         }
 square.addEventListener("click", event => {
 
           if (event.button !== 0) return;
-
-          onSquareClick(sq);
-
-        });
-
-
-
-        square.addEventListener("dragover", event => {
-
-          if (dragFrom) {
-
-            event.preventDefault();
-
-            event.dataTransfer.dropEffect = "move";
-
+          if (suppressNextSquareClick) { suppressNextSquareClick = false; return; }
+          const annotations = getCurrentAnnotations();
+          if (annotations.arrows.length || Object.keys(annotations.squares).length) {
+            clearCurrentAnnotations();
+            renderBoard();
           }
-
-        });
-
-
-
-        square.addEventListener("drop", event => {
-
-          event.preventDefault();
-
-
-
-          const from =
-
-            event.dataTransfer.getData("text/plain") || dragFrom;
-
-
-
-          if (from) tryMove(from, sq, "drag");
-
-          dragFrom = null;
+          onSquareClick(sq);
 
         });
 
@@ -1353,6 +1363,33 @@ square.addEventListener("click", event => {
   }
 
 
+
+  function finishPointerDrag(event, cancelled = false) {
+    if (!activePointerDrag || (event && event.pointerId !== activePointerDrag.pointerId)) return;
+    const drag = activePointerDrag;
+    activePointerDrag = null;
+    dragFrom = null;
+    drag.element.remove();
+    suppressNextBoardClick = true;
+    setTimeout(() => { suppressNextBoardClick = false; }, 0);
+    if (!cancelled && event) {
+      const target = document.elementFromPoint(event.clientX, event.clientY);
+      const square = target && target.closest ? target.closest(".square") : null;
+      const to = square && square.dataset.square;
+      if (to && to !== drag.from) tryMove(drag.from, to, "drag");
+      else renderBoard();
+    } else renderBoard();
+  }
+
+  document.addEventListener("pointermove", event => {
+    if (!activePointerDrag || event.pointerId !== activePointerDrag.pointerId) return;
+    event.preventDefault();
+    const el = activePointerDrag.element;
+    el.style.left = `${event.clientX - el.offsetWidth / 2}px`;
+    el.style.top = `${event.clientY - el.offsetHeight / 2}px`;
+  }, { passive: false });
+  document.addEventListener("pointerup", event => finishPointerDrag(event, false));
+  document.addEventListener("pointercancel", event => finishPointerDrag(event, true));
 
   function onSquareClick(sq) {
 
@@ -1489,11 +1526,17 @@ square.addEventListener("click", event => {
   }
 
   function updateEvaluationFromInfo(message) {
+    // Ignore aspiration-window bounds: they are not final positional scores.
+    if (/\b(?:lowerbound|upperbound)\b/.test(message)) return;
+    const depthMatch = message.match(/\bdepth\s+(\d+)/);
+    const depth = depthMatch ? Number(depthMatch[1]) : 0;
+    if (depth < evaluationInfoDepth) return;
     const scoreMatch = message.match(/\bscore\s+(cp|mate)\s+(-?\d+)/);
     if (!scoreMatch) return;
+    evaluationInfoDepth = depth;
     const type = scoreMatch[1];
     const raw = Number(scoreMatch[2]);
-    // UCI score is expressed from the side-to-move perspective.
+    // UCI score is expressed from the side-to-move perspective; convert to White's perspective.
     const whitePerspective = evaluationTurn === "w" ? raw : -raw;
     renderEvaluation(type === "mate" ? 0 : whitePerspective, type === "mate" ? whitePerspective : null);
   }
@@ -1605,18 +1648,105 @@ square.addEventListener("click", event => {
     }
   }
 
+  async function copyCurrentFen() {
+    const fen = game.fen();
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        try {
+          await navigator.clipboard.writeText(fen);
+        } catch {
+          const field = document.createElement("textarea");
+          field.value = fen;
+          field.setAttribute("readonly", "");
+          field.style.position = "fixed";
+          field.style.opacity = "0";
+          document.body.appendChild(field);
+          field.select();
+          const copied = document.execCommand("copy");
+          field.remove();
+          if (!copied) throw new Error("Clipboard copy was rejected");
+        }
+      } else {
+        const field = document.createElement("textarea");
+        field.value = fen;
+        field.setAttribute("readonly", "");
+        field.style.position = "fixed";
+        field.style.opacity = "0";
+        document.body.appendChild(field);
+        field.select();
+        const copied = document.execCommand("copy");
+        field.remove();
+        if (!copied) throw new Error("Clipboard copy was rejected");
+      }
+      notify("FEN текущей позиции скопирован");
+    } catch (error) {
+      console.warn("Chess Study: could not copy FEN", error);
+      notify("Не удалось скопировать FEN. Попробуй разрешить доступ к буферу обмена.");
+    }
+  }
+
+  function uciLineToSan(fen, pv) {
+    try {
+      const temp = new Chess(fen);
+      const san = [];
+      const tokens = String(pv || "").trim().split(/\s+/).filter(Boolean);
+      for (const token of tokens) {
+        if (!/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(token)) break;
+        const move = temp.move({ from: token.slice(0, 2), to: token.slice(2, 4), promotion: token[4] || "q" });
+        if (!move) break;
+        san.push(move.san);
+      }
+      return san.join(" ");
+    } catch { return String(pv || ""); }
+  }
+
+  function renderEngineLines() {
+    const list = $("engineLinesList");
+    const panel = list && list.closest(".engine-lines");
+    if (!list) return;
+    if (panel) panel.hidden = !engineLinesEnabled;
+    list.style.setProperty("--engine-line-count", String(engineLinesCount));
+    if (!engineLinesEnabled) return;
+    // Always render exactly the selected number of rows. Empty rows reserve
+    // their space while Stockfish is still calculating the corresponding PV.
+    list.innerHTML = Array.from({ length: engineLinesCount }, (_, index) => {
+      const line = engineLines[index];
+      return `<div class="engine-line"><span class="engine-line-number">${index + 1}.</span><span class="engine-line-moves">${line?.moves || "…"}</span><span class="engine-line-eval">${line?.eval || ""}</span></div>`;
+    }).join("");
+  }
+
+  function updateEngineLineFromInfo(message, fen) {
+    if (/\b(?:lowerbound|upperbound)\b/.test(message)) return;
+    const multipvMatch = message.match(/\bmultipv\s+(\d+)/);
+    const pvMatch = message.match(/\bpv\s+(.+)$/);
+    const depthMatch = message.match(/\bdepth\s+(\d+)/);
+    if (!pvMatch) return;
+    const index = multipvMatch ? Math.max(1, Number(multipvMatch[1])) : 1;
+    const depth = depthMatch ? Number(depthMatch[1]) : 0;
+    if (depth < (engineLineDepths[index - 1] || 0)) return;
+    const scoreMatch = message.match(/\bscore\s+(cp|mate)\s+(-?\d+)/);
+    let evalText = "";
+    if (scoreMatch) {
+      const raw = Number(scoreMatch[2]) * (evaluationTurn === "w" ? 1 : -1);
+      evalText = scoreMatch[1] === "mate" ? `M${Math.abs(raw)}` : `${raw >= 0 ? "+" : ""}${(raw / 100).toFixed(2)}`;
+    }
+    engineLineDepths[index - 1] = depth;
+    engineLines[index - 1] = { moves: uciLineToSan(fen, pvMatch[1]), eval: evalText };
+    renderEngineLines();
+  }
+
   function requestPositionEvaluation() {
-    // Always analyse the position currently shown on the board, including
-    // saved games and historical moves. A separate worker prevents analysis
-    // from interfering with Stockfish's actual moves in engine mode.
+    // One dedicated worker analyses the currently displayed position.
     const requestId = ++evaluationRequestId;
     if (evaluationWorker) {
       try { evaluationWorker.terminate(); } catch {}
       evaluationWorker = null;
     }
+    engineLines = [];
+    evaluationInfoDepth = 0;
+    engineLineDepths = [];
+    renderEngineLines();
 
-    // A checkmated position is terminal: Stockfish may report "mate 0",
-    // whose sign cannot reliably identify the winner. Determine it from chess.js.
     if (game.in_checkmate()) {
       const winner = game.turn() === "w" ? "b" : "w";
       renderEvaluation(0, 0, winner);
@@ -1625,7 +1755,8 @@ square.addEventListener("click", event => {
 
     evaluationTurn = game.turn();
     const fen = game.fen();
-    const depth = Number($("engineDepth")?.value || 10);
+    const depth = engineAnalysisDepth;
+    const multipv = engineLinesEnabled ? engineLinesCount : 1;
 
     try {
       const worker = new Worker("./stockfish-19-lite-single.js");
@@ -1634,10 +1765,13 @@ square.addEventListener("click", event => {
         if (requestId !== evaluationRequestId || evaluationWorker !== worker) return;
         const message = String(event.data || "").trim();
         if (message.startsWith("info ")) {
-          updateEvaluationFromInfo(message);
+          const pvIndex = Number(message.match(/\bmultipv\s+(\d+)/)?.[1] || 1);
+          if (pvIndex === 1) updateEvaluationFromInfo(message);
+          if (engineLinesEnabled) updateEngineLineFromInfo(message, fen);
           return;
         }
         if (message === "uciok") {
+          worker.postMessage("setoption name MultiPV value " + multipv);
           worker.postMessage("isready");
           return;
         }
@@ -2041,47 +2175,23 @@ square.addEventListener("click", event => {
 
 
 
+      const annotations = getCurrentAnnotations();
       if (from === to) {
-
-        arrows = arrows.filter(arrow =>
-
-          !(arrow.from === from && arrow.to === to)
-
-        );
-
+        const current = annotations.squares[from];
+        if (!current) annotations.squares[from] = "red";
+        else if (current === "red") annotations.squares[from] = "green";
+        else delete annotations.squares[from];
+        renderBoard();
       } else {
-
         const color = event.shiftKey ? "#e85a5a" : "#83c64c";
-
-
-
-        const idx = arrows.findIndex(arrow =>
-
-          arrow.from === from &&
-
-          arrow.to === to &&
-
-          arrow.color === color
-
+        const idx = annotations.arrows.findIndex(arrow =>
+          arrow.from === from && arrow.to === to && arrow.color === color
         );
-
-
-
-        if (idx >= 0) {
-
-          arrows.splice(idx, 1);
-
-        } else {
-
-          arrows.push({ from, to, color });
-
-        }
-
+        if (idx >= 0) annotations.arrows.splice(idx, 1);
+        else annotations.arrows.push({ from, to, color });
+        arrows = annotations.arrows;
+        renderArrows();
       }
-
-
-
-      renderArrows();
 
     });
 
@@ -2279,6 +2389,44 @@ square.addEventListener("click", event => {
     }
     tools.innerHTML = "";
 
+    const deleteMoveNode = node => {
+      if (!node || node === moveTree.root || !node.parent) return;
+      const parent = node.parent;
+      const parentPly = moveTree.getNodePath(parent).length;
+      // Remove this move and its continuation; sibling variations remain intact.
+      moveTree.removeBranch(node);
+      setActiveLeafFromNode(parent);
+      clearCurrentAnnotations();
+      goTo(parentPly);
+      notify("Ход и его продолжение удалены; альтернативные варианты сохранены");
+    };
+
+    const openMoveContextMenu = (node, event) => {
+      const existing = document.querySelector(".move-context-menu");
+      if (existing) existing.remove();
+      const menu = document.createElement("div");
+      menu.className = "move-context-menu";
+      menu.setAttribute("role", "menu");
+      menu.style.left = Math.max(8, Math.min(event.clientX, window.innerWidth - 190)) + "px";
+      menu.style.top = Math.max(8, Math.min(event.clientY, window.innerHeight - 70)) + "px";
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "Удалить ход";
+      remove.addEventListener("click", () => { menu.remove(); deleteMoveNode(node); });
+      const cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.className = "move-context-cancel";
+      cancel.textContent = "Отмена";
+      cancel.addEventListener("click", () => menu.remove());
+      menu.append(remove, cancel);
+      document.body.appendChild(menu);
+      const close = e => {
+        if (!menu.contains(e.target)) { menu.remove(); document.removeEventListener("pointerdown", close, true); }
+      };
+      document.addEventListener("pointerdown", close, true);
+      menu.querySelector("button").focus();
+    };
+
     const addButton = document.createElement("button");
     addButton.type = "button";
     addButton.textContent = branchCreationMode ? "Выберите ход…" : "+ Вариант";
@@ -2318,7 +2466,7 @@ square.addEventListener("click", event => {
       const parentPly = moveTree.getNodePath(parent).length;
       moveTree.removeBranch(selectedBranch);
       setActiveLeafFromNode(parent);
-      arrows = [];
+      clearCurrentAnnotations();
       goTo(parentPly);
       notify("Вариант удалён");
     });
@@ -2356,6 +2504,11 @@ square.addEventListener("click", event => {
         token.textContent = (prefix ? prefix + " " : "") + node.move.san;
         token.setAttribute("aria-label", "Ход " + node.move.san);
         token.addEventListener("click", () => goToMoveNode(node));
+        token.addEventListener("contextmenu", event => {
+          event.preventDefault();
+          openMoveContextMenu(node, event);
+        });
+        token.title = "Левый клик — перейти к ходу; правый клик — действия с ходом";
         container.appendChild(token);
       }
 
@@ -2413,6 +2566,11 @@ square.addEventListener("click", event => {
       button.classList.toggle("active", currentNode === node);
       button.setAttribute("aria-label", "Ход " + move.san);
       button.addEventListener("click", () => goToMoveNode(node));
+      button.addEventListener("contextmenu", event => {
+        event.preventDefault();
+        openMoveContextMenu(node, event);
+      });
+      button.title = "Левый клик — перейти к ходу; правый клик — действия с ходом";
       target.appendChild(button);
     }
 
@@ -2766,6 +2924,7 @@ square.addEventListener("click", event => {
     analysisViewMode = false;
     currentId = null;
     arrows = [];
+    annotationsByPosition.clear();
 
     const h = parsed.headers;
     const validDate = h.Date && /^\d{4}\.\d{2}\.\d{2}$/.test(h.Date);
@@ -2793,6 +2952,7 @@ square.addEventListener("click", event => {
     const flattened = moveTree.toLines();
     const item = {
       id: currentId || ("g" + Date.now() + Math.random().toString(16).slice(2, 7)),
+      folderId: (games.find(g => g.id === currentId)?.folderId) || null,
       ...m,
       pgn: buildPgn(),
       moveTree: moveTree.serialize(),
@@ -2857,15 +3017,37 @@ square.addEventListener("click", event => {
     branchCreationMode = false;
     currentId = item.id;
     arrows = [];
+    annotationsByPosition.clear();
 
     loadMeta(item);
     goTo(cursor);
     notify("Game loaded");
   }
 
+    const FOLDERS_STORE = "chess-study-game-folders-v1";
+    const FOLDER_FILTER_STORE = "chess-study-game-folder-filter-v1";
+    let activeGamesFolder = (() => { try { return localStorage.getItem(FOLDER_FILTER_STORE) || "all"; } catch { return "all"; } })();
+    function readGameFolders() {
+      try { const value = JSON.parse(localStorage.getItem(FOLDERS_STORE) || "[]"); return Array.isArray(value) ? value.filter(x => x && typeof x.id === "string" && typeof x.name === "string") : []; }
+      catch { return []; }
+    }
+    function writeGameFolders(folders) { localStorage.setItem(FOLDERS_STORE, JSON.stringify(folders)); }
+    function renderGameFolderFilter() {
+      const select = $("gamesFolderFilter"); if (!select) return;
+      const folders = readGameFolders();
+      select.innerHTML = '<option value="all">Все партии</option><option value="none">Без папки</option>';
+      folders.forEach(folder => { const option = document.createElement("option"); option.value = folder.id; option.textContent = folder.name; select.appendChild(option); });
+      if (activeGamesFolder !== "all" && activeGamesFolder !== "none" && !folders.some(x => x.id === activeGamesFolder)) activeGamesFolder = "all";
+      select.value = activeGamesFolder;
+      const hasFolder = folders.some(x => x.id === activeGamesFolder);
+      $("renameGamesFolderBtn").disabled = !hasFolder;
+      $("deleteGamesFolderBtn").disabled = !hasFolder;
+    }
+
     function renderSavedGames() {
 
     const games = readGames();
+    renderGameFolderFilter();
 
     const search = $("searchInput");
 
@@ -2875,7 +3057,10 @@ square.addEventListener("click", event => {
 
 
 
-    const filtered = games.filter(gameItem => [
+    const filtered = games.filter(gameItem => {
+      const folderMatches = activeGamesFolder === "all" || (activeGamesFolder === "none" ? !gameItem.folderId : gameItem.folderId === activeGamesFolder);
+      if (!folderMatches) return false;
+      return [
 
       gameItem.white,
 
@@ -2887,7 +3072,8 @@ square.addEventListener("click", event => {
 
       gameItem.date
 
-    ].join(" ").toLowerCase().includes(query));
+    ].join(" ").toLowerCase().includes(query);
+    });
 
 
 
@@ -2967,7 +3153,18 @@ square.addEventListener("click", event => {
 
       main.addEventListener("click", () => openSaved(gameItem.id));
 
-
+      const folderSelect = document.createElement("select");
+      folderSelect.className = "saved-game-folder-select";
+      folderSelect.setAttribute("aria-label", "Переместить партию в папку");
+      const noFolder = document.createElement("option"); noFolder.value = ""; noFolder.textContent = "Без папки"; folderSelect.appendChild(noFolder);
+      readGameFolders().forEach(folder => { const option = document.createElement("option"); option.value = folder.id; option.textContent = folder.name; folderSelect.appendChild(option); });
+      folderSelect.value = gameItem.folderId || "";
+      folderSelect.addEventListener("change", () => {
+        const updated = readGames(); const target = updated.find(x => x.id === gameItem.id);
+        if (target) { target.folderId = folderSelect.value || null; writeGames(updated); }
+        renderSavedGames();
+        notify(folderSelect.value ? "Партия перемещена в папку" : "Партия перемещена в «Без папки»");
+      });
 
       const del = document.createElement("button");
 
@@ -3001,7 +3198,8 @@ square.addEventListener("click", event => {
 
 
 
-      row.append(main, del);
+      // Keep the per-game folder selector visible between the game details and delete action.
+      row.append(main, folderSelect, del);
 
       list.appendChild(row);
 
@@ -3038,6 +3236,7 @@ square.addEventListener("click", event => {
     currentId = null;
 
     arrows = [];
+    annotationsByPosition.clear();
     loadMeta({
 
       white: "White",
@@ -3101,6 +3300,47 @@ square.addEventListener("click", event => {
     const analyzeButton = $("analyzeBtn");
     if (analyzeButton) analyzeButton.addEventListener("click", () => analyzeGameGraph());
 
+    const copyFenButton = $("copyFenBtn");
+    if (copyFenButton) copyFenButton.addEventListener("click", copyCurrentFen);
+
+    const linesToggle = $("engineLinesEnabled");
+    const linesRange = $("engineLinesCount");
+    const linesOutput = $("engineLinesCountValue");
+    const analysisDepthRange = $("engineAnalysisDepth");
+    const analysisDepthOutput = $("engineAnalysisDepthValue");
+    if (analysisDepthRange) {
+      analysisDepthRange.value = String(engineAnalysisDepth);
+      if (analysisDepthOutput) analysisDepthOutput.textContent = String(engineAnalysisDepth);
+      analysisDepthRange.addEventListener("input", () => {
+        engineAnalysisDepth = Math.max(5, Math.min(30, Number(analysisDepthRange.value) || 20));
+        if (analysisDepthOutput) analysisDepthOutput.textContent = String(engineAnalysisDepth);
+      });
+      analysisDepthRange.addEventListener("change", () => {
+        try { localStorage.setItem("chess-study-analysis-depth", String(engineAnalysisDepth)); }
+        catch (error) { console.warn("Chess Study: could not save analysis depth", error); }
+        requestPositionEvaluation();
+      });
+    }
+    if (linesToggle) linesToggle.addEventListener("change", () => {
+      engineLinesEnabled = linesToggle.checked;
+      renderEngineLines();
+      requestPositionEvaluation();
+    });
+    if (linesRange) {
+      const setLineCount = value => {
+        engineLinesCount = Math.max(1, Math.min(5, Number(value) || 1));
+        linesRange.value = String(engineLinesCount);
+        if (linesOutput) linesOutput.textContent = String(engineLinesCount);
+        requestPositionEvaluation();
+      };
+      linesRange.addEventListener("input", () => setLineCount(linesRange.value));
+      linesRange.addEventListener("wheel", event => {
+        event.preventDefault();
+        setLineCount(engineLinesCount + (event.deltaY < 0 ? 1 : -1));
+      }, { passive: false });
+    }
+    renderEngineLines();
+
     // Unlock browser audio on the first genuine user interaction so that
     // Stockfish replies can also produce sounds later in the game.
     document.addEventListener("pointerdown", unlockChessAudio);
@@ -3133,6 +3373,15 @@ square.addEventListener("click", event => {
     $("partyCommentsEditBtn").addEventListener("click", () => { detailsModal.hidden = false; $("notesInput").focus(); });
     $("detailsModalCloseBtn").addEventListener("click", () => { detailsModal.hidden = true; });
     detailsModal.addEventListener("click", event => { if (event.target === detailsModal) detailsModal.hidden = true; });
+    const engineLinesSettingsModal = $("engineLinesSettingsModal");
+    $("engineSettingsOpenBtn").addEventListener("click", () => {
+      engineLinesSettingsModal.hidden = false;
+      $("engineLinesEnabled").focus();
+    });
+    $("engineLinesSettingsCloseBtn").addEventListener("click", () => { engineLinesSettingsModal.hidden = true; });
+    engineLinesSettingsModal.addEventListener("click", event => {
+      if (event.target === engineLinesSettingsModal) engineLinesSettingsModal.hidden = true;
+    });
     $("themeSelect").addEventListener("change", event => {
       appearanceSettings.theme = event.target.value; applyAppearanceSettings(); saveAppearanceSettings();
     });
@@ -3183,6 +3432,7 @@ square.addEventListener("click", event => {
         settingsModal.hidden = true;
         engineModal.hidden = true;
         detailsModal.hidden = true;
+        $("engineLinesSettingsModal").hidden = true;
         if (gamesModal) gamesModal.hidden = true;
       }
     });
@@ -3283,6 +3533,40 @@ square.addEventListener("click", event => {
 
 
     $("searchInput").addEventListener("input", renderSavedGames);
+    $("gamesFolderFilter").addEventListener("change", () => {
+      activeGamesFolder = $("gamesFolderFilter").value;
+      try { localStorage.setItem(FOLDER_FILTER_STORE, activeGamesFolder); } catch {}
+      renderSavedGames();
+    });
+    $("createGamesFolderBtn").addEventListener("click", () => {
+      const name = prompt("Название новой папки:");
+      if (name === null) return;
+      const cleanName = name.trim();
+      if (!cleanName) { notify("Название папки не может быть пустым"); return; }
+      const folders = readGameFolders();
+      if (folders.some(x => x.name.toLowerCase() === cleanName.toLowerCase())) { notify("Папка с таким названием уже существует"); return; }
+      const id = "folder-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+      folders.push({ id, name: cleanName }); writeGameFolders(folders);
+      activeGamesFolder = id; try { localStorage.setItem(FOLDER_FILTER_STORE, id); } catch {}
+      renderSavedGames(); notify("Папка создана");
+    });
+    $("renameGamesFolderBtn").addEventListener("click", () => {
+      const folders = readGameFolders(); const folder = folders.find(x => x.id === activeGamesFolder); if (!folder) return;
+      const name = prompt("Новое название папки:", folder.name);
+      if (name === null) return;
+      const cleanName = name.trim();
+      if (!cleanName) { notify("Название папки не может быть пустым"); return; }
+      if (folders.some(x => x.id !== folder.id && x.name.toLowerCase() === cleanName.toLowerCase())) { notify("Папка с таким названием уже существует"); return; }
+      folder.name = cleanName; writeGameFolders(folders); renderSavedGames(); notify("Папка переименована");
+    });
+    $("deleteGamesFolderBtn").addEventListener("click", () => {
+      const folders = readGameFolders(); const folder = folders.find(x => x.id === activeGamesFolder); if (!folder) return;
+      if (!confirm(`Удалить папку «${folder.name}»? Сами партии сохранятся и перейдут в «Без папки».`)) return;
+      writeGameFolders(folders.filter(x => x.id !== folder.id));
+      const games = readGames(); games.forEach(item => { if (item.folderId === folder.id) item.folderId = null; }); writeGames(games);
+      activeGamesFolder = "all"; try { localStorage.setItem(FOLDER_FILTER_STORE, "all"); } catch {}
+      renderSavedGames(); notify("Папка удалена, партии сохранены");
+    });
 
 
 
@@ -3379,7 +3663,8 @@ square.addEventListener("click", event => {
       "saveBtn", "exportBtn", "importBtn", "fileInput",
 
       "searchInput", "backupInput", "backupBtn",
-      "engineSide", "engineDepth", "engineStartBtn", "engineUndoBtn", "engineStatus"
+      "engineSide", "engineDepth", "engineStartBtn", "engineUndoBtn", "engineStatus",
+      "copyFenBtn", "engineAnalysisDepth", "engineAnalysisDepthValue"
 
     ];
 

@@ -50,3 +50,15 @@ v3.2.16 (working patch)
 - Replaced native HTML drag-and-drop with centered Pointer Events dragging.
 - Added Stockfish MultiPV lines (1–5) with show/hide control.
 - Moved board flip control beside the last-position navigation button.
+
+
+PWA / OFFLINE (v3.2.21)
+-----------------------
+Install on iPhone:
+1. Publish this folder to an HTTPS website (GitHub Pages is suitable).
+2. Open the published URL in Safari while online.
+3. Keep the page open while the service worker caches app files, Stockfish JS/WASM, audio, pieces and chess.js.
+4. Tap Share -> Add to Home Screen -> Add.
+5. Launch from the home-screen icon. After the first successful online setup, the app shell and dependencies are cached for offline use.
+
+PWA installation requires HTTPS; opening index.html directly from Files does not enable service workers. The first setup requires internet. Use the in-app Backup feature before changing devices or clearing website data.

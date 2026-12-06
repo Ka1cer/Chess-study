@@ -1,0 +1,27 @@
+{
+  "id": "./",
+  "name": "Chess Study",
+  "short_name": "Chess Study",
+  "description": "Personal chess study, PGN library and Stockfish analysis",
+  "lang": "ru",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#111512",
+  "theme_color": "#111512",
+  "icons": [
+    {
+      "src": "favicon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

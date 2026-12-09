@@ -49,6 +49,7 @@
     <div class="section-title"><h2>Инструменты</h2></div>
     <div class="tools-actions">
       <button id="analyzeBtn" class="btn primary full" type="button">Анализировать</button>
+      <button id="positionEditorOpenBtn" class="btn ghost full" type="button">Задать позицию</button>
       <button id="detailsModalOpenBtn" class="btn ghost full" type="button">Game Details</button>
       <button id="engineSettingsOpenBtn" class="btn ghost full" type="button">Настройки Stockfish</button>
       <button id="resignBtn" class="resign-btn full" type="button" hidden>Сдаться</button>
@@ -152,7 +153,17 @@
       </section>
       <section class="settings-group">
         <div class="settings-group-heading"><span class="settings-group-icon">♞</span><div><h3>Шахматная доска</h3><p>Настрой внешний вид и движение фигур</p></div></div>
-        <label class="setting-select-row" for="pieceSetSelect"><span><strong>Набор фигур</strong><small>Выбери классические символы или текущие изображения</small></span><select id="pieceSetSelect"><option value="modern">Текущий набор</option><option value="classic">Первый набор</option></select></label>
+        <label class="setting-select-row" for="pieceSetSelect"><span><strong>Набор фигур</strong><small>Выбери классические символы или текущие изображения</small></span><select id="pieceSetSelect"><option value="symbols">1 — Symbols</option><option value="images">2 — Classic Images</option><option value="flatclassic">3 — Flat Classic</option></select></label>
+
+        <div class="board-color-settings">
+          <div class="board-color-heading"><strong>Цветовая схема доски</strong><small>Меняет цвета только на основной шахматной доске</small></div>
+          <div class="board-preset-grid" role="group" aria-label="Готовые цветовые схемы">
+            <button type="button" class="board-preset" data-board-preset="classic"><span class="board-preset-swatch" style="--swatch-light:#eeeed2;--swatch-dark:#769656"></span><span>Классическая</span></button>
+            <button type="button" class="board-preset" data-board-preset="wood"><span class="board-preset-swatch" style="--swatch-light:#e8d2ad;--swatch-dark:#9b6845"></span><span>Деревянная</span></button>
+            <button type="button" class="board-preset" data-board-preset="blue"><span class="board-preset-swatch" style="--swatch-light:#e5edf5;--swatch-dark:#7295bd"></span><span>Сине-белая</span></button>
+            <button type="button" class="board-preset" data-board-preset="graphite"><span class="board-preset-swatch" style="--swatch-light:#d6d6d6;--swatch-dark:#777777"></span><span>Графитовая</span></button>
+          </div>
+        </div>
         <label class="setting-switch-row" for="pieceAnimationToggle"><span><strong>Плавная анимация фигур</strong><small>Фигуры перемещаются между клетками</small></span><input id="pieceAnimationToggle" class="setting-switch" type="checkbox" checked></label>
       </section>
       <section class="settings-group">
@@ -163,6 +174,66 @@
     </div>
   </section>
 </div>
+
+
+<div id="positionEditorModal" class="modal-backdrop" hidden>
+  <section class="details-dialog panel position-editor-dialog" role="dialog" aria-modal="true" aria-labelledby="positionEditorTitle">
+    <div class="section-title">
+      <h2 id="positionEditorTitle">Редактор позиции</h2>
+      <button id="positionEditorCloseBtn" class="icon-btn" type="button" aria-label="Закрыть">×</button>
+    </div>
+    <div class="position-editor-layout">
+      <div class="position-editor-board-wrap">
+        <div class="position-editor-board-frame" aria-label="Координаты доски редактора позиции">
+          <div id="positionEditorRanks" class="position-editor-ranks" aria-hidden="true"></div>
+          <div id="positionEditorBoard" class="position-editor-board" aria-label="Доска редактора позиции"></div>
+          <div id="positionEditorFiles" class="position-editor-files" aria-hidden="true"></div>
+        </div>
+        <div class="position-editor-board-actions">
+          <button id="editorClearBtn" class="btn ghost compact" type="button">Очистить доску</button>
+          <button id="editorInitialBtn" class="btn ghost compact" type="button">Начальная позиция</button>
+        </div>
+      </div>
+      <div class="position-editor-tools">
+        <div class="editor-tool-heading">Цвет фигур</div>
+        <div class="editor-color-toggle">
+          <button id="editorWhiteColorBtn" class="btn compact active" type="button">Белые</button>
+          <button id="editorBlackColorBtn" class="btn compact" type="button">Чёрные</button>
+        </div>
+        <div class="editor-tool-heading">Выбери фигуру, затем клетку</div>
+        <div id="editorPiecePalette" class="editor-piece-palette"></div>
+        <button id="editorEraseBtn" class="btn ghost full editor-erase-btn" type="button">⌫ Удалить фигуру</button>
+        <div class="editor-tool-heading">Параметры позиции</div>
+        <label class="editor-select-row">Кто ходит первым
+          <select id="editorTurn"><option value="w">Белых</option><option value="b">Чёрных</option></select>
+        </label>
+        <div class="editor-castling">
+          <span>Права на рокировку</span>
+          <label><input id="editorCastleK" type="checkbox" checked> Белые O-O</label>
+          <label><input id="editorCastleQ" type="checkbox" checked> Белые O-O-O</label>
+          <label><input id="editorCastlek" type="checkbox" checked> Чёрные O-O</label>
+          <label><input id="editorCastleq" type="checkbox" checked> Чёрные O-O-O</label>
+        </div>
+        <label class="editor-select-row">Взятие на проходе
+          <input id="editorEp" type="text" maxlength="2" placeholder="—" autocomplete="off">
+        </label>
+      </div>
+    </div>
+    <div class="editor-fen-row">
+      <label for="editorFenInput">FEN позиции</label>
+      <textarea id="editorFenInput" rows="2" spellcheck="false" placeholder="Вставь FEN или нажми «Обновить FEN»"></textarea>
+      <div class="editor-fen-actions">
+        <button id="editorFenRefreshBtn" class="btn ghost compact" type="button">Обновить FEN</button>
+        <button id="editorFenLoadBtn" class="btn ghost compact" type="button">Загрузить FEN</button>
+      </div>
+    </div>
+    <div class="position-editor-footer">
+      <span class="small-note">Позиция переносится в основную партию после подтверждения.</span>
+      <button id="editorApplyBtn" class="btn primary" type="button">Применить позицию</button>
+    </div>
+  </section>
+</div>
+
 <div id="toast" class="toast" role="status"></div>
 <script>
   if ("serviceWorker" in navigator && location.protocol === "https:") {

@@ -108,6 +108,29 @@
       return true;
     }
 
+    demoteToVariation(node) {
+      if (!node || node === this.root || !node.parent) return false;
+      const siblings = node.parent.children;
+      const index = siblings.indexOf(node);
+      // A main-line move can become a variation only when another
+      // continuation exists at the same position.
+      if (index !== 0 || siblings.length < 2) return false;
+      siblings.splice(index, 1);
+      siblings.push(node);
+      return true;
+    }
+
+    branchPointForNode(node) {
+      if (!node || node === this.root) return null;
+      let selected = null;
+      // Find the nearest split on the selected move's path. This lets a
+      // user change a branch from any move inside that continuation.
+      for (const item of this.getNodePath(node)) {
+        if (item.parent && item.parent.children.length > 1) selected = item;
+      }
+      return selected;
+    }
+
     removeBranch(node) {
       if (!node || node === this.root || !node.parent) return false;
       const siblings = node.parent.children;

@@ -33,6 +33,17 @@
     n: "knight",
     p: "pawn"
   };
+  function pieceAssetPath(color, type) {
+    const colorName = color === "w" ? "white" : "black";
+    const pieceName = pieceNames[type];
+    const setFolders = {
+      flatclassic: { folder: "set3_flatclassic", extension: "svg" }
+    };
+    const selectedSet = setFolders[appearanceSettings.pieceSet];
+    return selectedSet
+      ? `chess_pieces/${selectedSet.folder}/${colorName}_${pieceName}.${selectedSet.extension}`
+      : `chess_pieces/${colorName}-${pieceName}.png`;
+  }
 
   const glyph = {
     w: { k: "♔", q: "♕", r: "♖", b: "♗", n: "♘", p: "♙" },
@@ -46,13 +57,13 @@
 
 
   let game = new Chess();
+  let gameStartFen = new Chess().fen();
 
   let moveTree = new window.ChessStudyMoveTree();
   let activeLeaf = moveTree.root;
   let currentNode = moveTree.root;
   let history = [];
   let cursor = 0;
-  let branchCreationMode = false;
   let analysisViewMode = false;
 
 
@@ -95,7 +106,7 @@
 
   // ---------- Appearance preferences ----------
   const APPEARANCE_STORE = "chess-study-appearance-v1";
-  let appearanceSettings = { theme: "system", liquidGlass: false, glassStrength: 65, glassOpacity: 65, pieceAnimation: true, pieceSet: "modern", soundEnabled: true, background: "" };
+  let appearanceSettings = { theme: "system", liquidGlass: false, glassStrength: 65, glassOpacity: 65, pieceAnimation: true, pieceSet: "images", soundEnabled: true, background: "", boardPreset: "classic", boardLightColor: "#eeeed2", boardDarkColor: "#769656" };
   let lastRenderedCursor = null;
 
   // ---------- Stockfish game mode ----------
@@ -122,6 +133,16 @@
     try {
       const saved = JSON.parse(localStorage.getItem(APPEARANCE_STORE) || "{}");
       appearanceSettings = { ...appearanceSettings, ...saved };
+      if (["modern", "hybrid"].includes(appearanceSettings.pieceSet)) appearanceSettings.pieceSet = "images";
+      if (!["symbols", "images", "flatclassic"].includes(appearanceSettings.pieceSet)) appearanceSettings.pieceSet = "images";
+      if (!["classic", "wood", "blue", "graphite"].includes(appearanceSettings.boardPreset)) appearanceSettings.boardPreset = "classic";
+      const boardPresets = {
+        classic: ["#eeeed2", "#769656"],
+        wood: ["#e8d2ad", "#9b6845"],
+        blue: ["#e5edf5", "#7295bd"],
+        graphite: ["#d6d6d6", "#777777"]
+      };
+      [appearanceSettings.boardLightColor, appearanceSettings.boardDarkColor] = boardPresets[appearanceSettings.boardPreset];
     } catch (error) { console.warn("Chess Study: could not read appearance settings", error); }
   }
 
@@ -207,6 +228,20 @@
   }
 
   function applyAppearanceSettings() {
+    const boardPresets = {
+      classic: ["#eeeed2", "#769656"],
+      wood: ["#e8d2ad", "#9b6845"],
+      blue: ["#e5edf5", "#7295bd"],
+      graphite: ["#d6d6d6", "#777777"]
+    };
+    const boardColors = boardPresets[appearanceSettings.boardPreset] || boardPresets.classic;
+    document.documentElement.style.setProperty("--main-board-light", boardColors[0]);
+    document.documentElement.style.setProperty("--main-board-dark", boardColors[1]);
+    document.querySelectorAll("[data-board-preset]").forEach(button => {
+      const active = button.dataset.boardPreset === appearanceSettings.boardPreset;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", active ? "true" : "false");
+    });
     const theme = ["system", "dark", "light"].includes(appearanceSettings.theme) ? appearanceSettings.theme : "system";
     const resolvedTheme = theme === "system"
       ? (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark")
@@ -240,7 +275,7 @@
     if (glassOpacity) glassOpacity.value = opacity;
     if (opacityValue) opacityValue.textContent = `${opacity}%`;
     if (animationToggle) animationToggle.checked = appearanceSettings.pieceAnimation !== false;
-    if (pieceSetSelect) pieceSetSelect.value = appearanceSettings.pieceSet === "classic" ? "classic" : "modern";
+    if (pieceSetSelect) pieceSetSelect.value = appearanceSettings.pieceSet || "images";
     if (soundToggle) soundToggle.checked = appearanceSettings.soundEnabled !== false;
     const bgStatus = $("backgroundStatus");
     if (bgStatus) bgStatus.textContent = appearanceSettings.background ? "Собственный фон установлен и сохранён в этом браузере." : "Поддерживаются JPG, PNG и WebP. Изображение будет сохранено в этом браузере.";
@@ -983,7 +1018,7 @@
     cursor = Math.max(0, Math.min(Number(n) || 0, nodes.length));
     currentNode = cursor ? nodes[cursor - 1] : moveTree.root;
 
-    game = new Chess();
+    game = new Chess(gameStartFen);
     for (let i = 0; i < cursor; i++) {
       const move = nodes[i].move;
       const result = game.move({
@@ -1262,12 +1297,12 @@
 
           const colorName = pieceAtSquare.color === "w" ? "white" : "black";
           const pieceName = pieceNames[pieceAtSquare.type];
-          if (appearanceSettings.pieceSet === "classic") {
+          if (appearanceSettings.pieceSet === "symbols") {
             piece.textContent = glyph[pieceAtSquare.color][pieceAtSquare.type];
             piece.classList.add("unicode-piece");
           } else {
             const pieceImage = document.createElement("img");
-            pieceImage.src = `chess_pieces/${colorName}-${pieceName}.png`;
+            pieceImage.src = pieceAssetPath(pieceAtSquare.color, pieceAtSquare.type);
             pieceImage.alt = `${colorName} ${pieceName}`;
             pieceImage.draggable = false;
             pieceImage.setAttribute("aria-hidden", "true");
@@ -2088,7 +2123,6 @@ square.addEventListener("click", event => {
     currentNode = recorded.node;
     setActiveLeafFromNode(currentNode);
     cursor = moveTree.getNodePath(currentNode).length;
-    branchCreationMode = false;
     selected = null;
     legalTargets = [];
 
@@ -2407,36 +2441,69 @@ square.addEventListener("click", event => {
       const menu = document.createElement("div");
       menu.className = "move-context-menu";
       menu.setAttribute("role", "menu");
-      menu.style.left = Math.max(8, Math.min(event.clientX, window.innerWidth - 190)) + "px";
-      menu.style.top = Math.max(8, Math.min(event.clientY, window.innerHeight - 70)) + "px";
+      menu.style.left = Math.max(8, Math.min(event.clientX, window.innerWidth - 210)) + "px";
+      menu.style.top = Math.max(8, Math.min(event.clientY, window.innerHeight - 190)) + "px";
+
+      const branchNode = moveTree.branchPointForNode(node);
+      const siblings = branchNode && branchNode.parent ? branchNode.parent.children : [];
+      const branchIndex = siblings.indexOf(branchNode);
+      const canMakeVariation = Boolean(branchNode && branchIndex === 0 && siblings.length > 1);
+      const canMakeMain = Boolean(branchNode && branchIndex > 0);
+
+      const makeVariation = document.createElement("button");
+      makeVariation.type = "button";
+      makeVariation.textContent = "Сделать вариантом";
+      makeVariation.disabled = !canMakeVariation;
+      makeVariation.title = canMakeVariation
+        ? "Переместить эту линию в альтернативные варианты"
+        : "Нужна другая линия в этой позиции";
+      makeVariation.addEventListener("click", () => {
+        menu.remove();
+        if (!canMakeVariation || !moveTree.demoteToVariation(branchNode)) return;
+        setActiveLeafFromNode(node);
+        goTo(moveTree.getNodePath(node).length);
+        notify("Линия перемещена в варианты");
+      });
+
+      const makeMain = document.createElement("button");
+      makeMain.type = "button";
+      makeMain.textContent = "Сделать главной линией";
+      makeMain.disabled = !canMakeMain;
+      makeMain.title = "Сделать эту линию основной, сохранив прежнюю главную линию как вариант";
+      makeMain.addEventListener("click", () => {
+        menu.remove();
+        if (!canMakeMain || !moveTree.promoteToMain(branchNode)) return;
+        setActiveLeafFromNode(node);
+        goTo(moveTree.getNodePath(node).length);
+        notify("Вариант стал главной линией");
+      });
+
+      const separator = document.createElement("div");
+      separator.className = "move-context-separator";
+      separator.setAttribute("aria-hidden", "true");
+
       const remove = document.createElement("button");
       remove.type = "button";
       remove.textContent = "Удалить ход";
       remove.addEventListener("click", () => { menu.remove(); deleteMoveNode(node); });
+
       const cancel = document.createElement("button");
       cancel.type = "button";
       cancel.className = "move-context-cancel";
       cancel.textContent = "Отмена";
       cancel.addEventListener("click", () => menu.remove());
-      menu.append(remove, cancel);
+
+      menu.append(makeVariation, makeMain, separator, remove, cancel);
       document.body.appendChild(menu);
       const close = e => {
-        if (!menu.contains(e.target)) { menu.remove(); document.removeEventListener("pointerdown", close, true); }
+        if (!menu.contains(e.target)) {
+          menu.remove();
+          document.removeEventListener("pointerdown", close, true);
+        }
       };
       document.addEventListener("pointerdown", close, true);
-      menu.querySelector("button").focus();
+      makeVariation.focus();
     };
-
-    const addButton = document.createElement("button");
-    addButton.type = "button";
-    addButton.textContent = branchCreationMode ? "Выберите ход…" : "+ Вариант";
-    addButton.title = "Перейдите к нужной позиции и сыграйте альтернативный ход";
-    addButton.classList.toggle("is-armed", branchCreationMode);
-    addButton.addEventListener("click", () => {
-      branchCreationMode = !branchCreationMode;
-      renderMoves();
-      if (branchCreationMode) notify("Сделайте альтернативный ход на доске");
-    });
 
     const branch = findBranchOnActivePath();
     const promoteButton = document.createElement("button");
@@ -2480,7 +2547,7 @@ square.addEventListener("click", event => {
       analysisViewMode = !analysisViewMode;
       renderMoves();
     });
-    tools.append(addButton, promoteButton, deleteButton, viewToggle);
+    tools.append(promoteButton, deleteButton, viewToggle);
     list.innerHTML = "";
     list.classList.add("move-tree-list");
 
@@ -2920,7 +2987,6 @@ square.addEventListener("click", event => {
     currentNode = activeLeaf;
     history = moveTree.getPath(activeLeaf);
     cursor = history.length;
-    branchCreationMode = false;
     analysisViewMode = false;
     currentId = null;
     arrows = [];
@@ -3014,7 +3080,6 @@ square.addEventListener("click", event => {
     currentNode = activeLeaf;
     history = moveTree.getPath(activeLeaf);
     cursor = Math.max(0, Math.min(Number(item.activeCursor ?? history.length), history.length));
-    branchCreationMode = false;
     currentId = item.id;
     arrows = [];
     annotationsByPosition.clear();
@@ -3217,6 +3282,7 @@ square.addEventListener("click", event => {
 
     if (engineMode) stopEngineSearch();
     game = new Chess();
+    gameStartFen = game.fen();
 
 
 
@@ -3225,7 +3291,6 @@ square.addEventListener("click", event => {
     currentNode = moveTree.root;
     history = [];
     cursor = 0;
-    branchCreationMode = false;
 
 
 
@@ -3264,6 +3329,228 @@ square.addEventListener("click", event => {
 
 
 
+
+  // ---------- Custom position editor ----------
+  const editorPieceTypes = ["k", "q", "r", "b", "n", "p"];
+  let editorBoard = {};
+  let editorColor = "w";
+  let editorTool = null;
+  let editorEraseMode = false;
+
+  function editorReadFen(fen) {
+    const parts = String(fen || "").trim().split(/\s+/);
+    if (parts.length < 4) throw new Error("FEN должен содержать расстановку, сторону хода, рокировку и поле en passant.");
+    const ranks = parts[0].split("/");
+    if (ranks.length !== 8) throw new Error("В FEN должно быть ровно 8 горизонталей.");
+    const next = {};
+    const types = "kqrbnp";
+    ranks.forEach((rankText, rankIndex) => {
+      let file = 0;
+      for (const char of rankText) {
+        if (/^[1-8]$/.test(char)) file += Number(char);
+        else {
+          const type = char.toLowerCase();
+          if (!types.includes(type) || file > 7) throw new Error("Некорректная расстановка фигур в FEN.");
+          const square = "abcdefgh"[file] + String(8 - rankIndex);
+          next[square] = { type, color: char === char.toUpperCase() ? "w" : "b" };
+          file++;
+        }
+      }
+      if (file !== 8) throw new Error("В каждой горизонтали FEN должно быть ровно 8 клеток.");
+    });
+    editorBoard = next;
+    $("editorTurn").value = parts[1] === "b" ? "b" : "w";
+    const rights = parts[2] === "-" ? "" : parts[2];
+    $("editorCastleK").checked = rights.includes("K");
+    $("editorCastleQ").checked = rights.includes("Q");
+    $("editorCastlek").checked = rights.includes("k");
+    $("editorCastleq").checked = rights.includes("q");
+    $("editorEp").value = parts[3] === "-" ? "" : parts[3];
+    editorTool = null;
+    editorEraseMode = false;
+    editorRenderPalette();
+    editorRenderBoard();
+    editorRefreshFen(true);
+  }
+
+  function editorBuildFen() {
+    const ranks = [];
+    for (let rank = 8; rank >= 1; rank--) {
+      let row = "", empty = 0;
+      for (const file of "abcdefgh") {
+        const piece = editorBoard[file + rank];
+        if (!piece) empty++;
+        else {
+          if (empty) { row += empty; empty = 0; }
+          const letter = piece.type;
+          row += piece.color === "w" ? letter.toUpperCase() : letter;
+        }
+      }
+      if (empty) row += empty;
+      ranks.push(row);
+    }
+    let rights = "";
+    if ($("editorCastleK").checked) rights += "K";
+    if ($("editorCastleQ").checked) rights += "Q";
+    if ($("editorCastlek").checked) rights += "k";
+    if ($("editorCastleq").checked) rights += "q";
+    const ep = $("editorEp").value.trim().toLowerCase() || "-";
+    return `${ranks.join("/")} ${$("editorTurn").value} ${rights || "-"} ${ep} 0 1`;
+  }
+
+  function editorRefreshFen(updateField = true) {
+    const fen = editorBuildFen();
+    if (updateField) $("editorFenInput").value = fen;
+    return fen;
+  }
+
+  function editorRenderPalette() {
+    const palette = $("editorPiecePalette");
+    if (!palette) return;
+    palette.innerHTML = "";
+    editorPieceTypes.forEach(type => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "editor-piece-choice" +
+        (editorTool && editorTool.type === type && editorTool.color === editorColor && !editorEraseMode ? " active" : "");
+      button.title = `${editorColor === "w" ? "Белая" : "Чёрная"} ${pieceNames[type]}`;
+      if (appearanceSettings.pieceSet === "symbols") {
+        button.textContent = glyph[editorColor][type];
+        button.classList.add("unicode-piece");
+      } else {
+        const img = document.createElement("img");
+        img.src = pieceAssetPath(editorColor, type);
+        img.alt = "";
+        img.draggable = false;
+        img.addEventListener("error", () => { button.textContent = glyph[editorColor][type]; }, { once: true });
+        button.appendChild(img);
+      }
+      button.addEventListener("click", () => {
+        editorTool = { type, color: editorColor };
+        editorEraseMode = false;
+        $("editorEraseBtn").classList.remove("active");
+        editorRenderPalette();
+      });
+      palette.appendChild(button);
+    });
+    $("editorWhiteColorBtn").classList.toggle("active", editorColor === "w");
+    $("editorBlackColorBtn").classList.toggle("active", editorColor === "b");
+  }
+
+  function editorRenderBoard() {
+    const board = $("positionEditorBoard");
+    if (!board) return;
+    board.innerHTML = "";
+    const rankLabels = $("positionEditorRanks");
+    const fileLabels = $("positionEditorFiles");
+    if (rankLabels) {
+      rankLabels.innerHTML = "";
+      for (let row = 0; row < 8; row++) {
+        const label = document.createElement("span");
+        label.textContent = String(flipped ? row + 1 : 8 - row);
+        rankLabels.appendChild(label);
+      }
+    }
+    if (fileLabels) {
+      fileLabels.innerHTML = "";
+      for (let col = 0; col < 8; col++) {
+        const label = document.createElement("span");
+        label.textContent = "abcdefgh"[flipped ? 7 - col : col];
+        fileLabels.appendChild(label);
+      }
+    }
+    for (let row = 0; row < 8; row++) {
+      for (let col = 0; col < 8; col++) {
+        const file = flipped ? 7 - col : col;
+        const rank = flipped ? row + 1 : 8 - row;
+        const squareNameValue = "abcdefgh"[file] + rank;
+        const square = document.createElement("button");
+        square.type = "button";
+        // Standard chessboard parity: a1 is dark, b1 is light.
+        square.className = "position-editor-square " + (((file + rank) % 2 === 1) ? "dark" : "light");
+        square.dataset.square = squareNameValue;
+        square.setAttribute("aria-label", squareNameValue);
+        const piece = editorBoard[squareNameValue];
+        if (piece) {
+          const pieceSpan = document.createElement("span");
+          pieceSpan.className = "piece " + (piece.color === "w" ? "white" : "black");
+          if (appearanceSettings.pieceSet === "symbols") {
+            pieceSpan.textContent = glyph[piece.color][piece.type];
+            pieceSpan.classList.add("unicode-piece");
+          } else {
+            const img = document.createElement("img");
+            img.src = pieceAssetPath(piece.color, piece.type);
+            img.alt = "";
+            img.draggable = false;
+            img.addEventListener("error", () => { pieceSpan.textContent = glyph[piece.color][piece.type]; }, { once: true });
+            pieceSpan.appendChild(img);
+          }
+          square.appendChild(pieceSpan);
+        }
+        square.addEventListener("click", () => editorHandleSquare(squareNameValue));
+        board.appendChild(square);
+      }
+    }
+  }
+
+  function editorHandleSquare(square) {
+    if (editorEraseMode) {
+      delete editorBoard[square];
+    } else if (editorTool) {
+      editorBoard[square] = { ...editorTool };
+    } else if (editorBoard[square]) {
+      // Pick up an existing piece, then place it on another square.
+      editorTool = { ...editorBoard[square] };
+      editorColor = editorTool.color;
+      delete editorBoard[square];
+      editorRenderPalette();
+    } else {
+      return;
+    }
+    editorRenderBoard();
+    editorRefreshFen();
+  }
+
+  function editorOpen() {
+    try { editorReadFen(game.fen()); }
+    catch (error) { editorReadFen(new Chess().fen()); }
+    $("positionEditorModal").hidden = false;
+    $("positionEditorCloseBtn").focus();
+  }
+
+  function editorApplyPosition() {
+    const fen = editorRefreshFen();
+    const candidate = new Chess();
+    let loaded = false;
+    try { loaded = candidate.load(fen); } catch (error) { loaded = false; }
+    if (!loaded) {
+      notify("Не удалось применить позицию. Проверь королей, пешки на крайних горизонталях, права рокировки и FEN.");
+      return;
+    }
+    if (engineMode) {
+      closeEngine();
+      engineMode = false;
+      engineGameEnded = false;
+      $("engineUndoBtn").disabled = true;
+      setEngineStatus("Engine is off");
+    }
+    resetGame();
+    game = candidate;
+    gameStartFen = fen;
+    moveTree = new window.ChessStudyMoveTree();
+    activeLeaf = moveTree.root;
+    currentNode = moveTree.root;
+    history = [];
+    cursor = 0;
+    selected = null;
+    legalTargets = [];
+    $("positionEditorModal").hidden = true;
+    renderAll();
+    requestPositionEvaluation();
+    notify("Позиция применена. Можно продолжать партию или запустить анализ.");
+  }
+
+
   // ---------- Event registration ----------
 
 
@@ -3297,6 +3584,36 @@ square.addEventListener("click", event => {
 
 
   function installEvents() {
+    $("positionEditorOpenBtn").addEventListener("click", editorOpen);
+    $("positionEditorCloseBtn").addEventListener("click", () => { $("positionEditorModal").hidden = true; });
+    $("positionEditorModal").addEventListener("click", event => {
+      if (event.target === $("positionEditorModal")) $("positionEditorModal").hidden = true;
+    });
+    $("editorWhiteColorBtn").addEventListener("click", () => { editorColor = "w"; editorTool = null; editorEraseMode = false; editorRenderPalette(); });
+    $("editorBlackColorBtn").addEventListener("click", () => { editorColor = "b"; editorTool = null; editorEraseMode = false; editorRenderPalette(); });
+    $("editorEraseBtn").addEventListener("click", () => {
+      editorEraseMode = !editorEraseMode; editorTool = null;
+      $("editorEraseBtn").classList.toggle("active", editorEraseMode);
+      editorRenderPalette();
+    });
+    $("editorClearBtn").addEventListener("click", () => {
+      if (!confirm("Удалить все фигуры с доски редактора?")) return;
+      editorBoard = {}; editorTool = null; editorEraseMode = false;
+      $("editorEraseBtn").classList.remove("active"); editorRenderPalette(); editorRenderBoard(); editorRefreshFen();
+    });
+    $("editorInitialBtn").addEventListener("click", () => editorReadFen(new Chess().fen()));
+    ["editorTurn","editorCastleK","editorCastleQ","editorCastlek","editorCastleq","editorEp"].forEach(id => {
+      $(id).addEventListener("change", () => editorRefreshFen());
+    });
+    $("editorFenRefreshBtn").addEventListener("click", () => {
+      $("editorFenInput").value = editorBuildFen();
+      notify("FEN обновлён.");
+    });
+    $("editorFenLoadBtn").addEventListener("click", () => {
+      try { editorReadFen($("editorFenInput").value); notify("FEN загружен в редактор."); }
+      catch (error) { notify(error.message || "Некорректный FEN."); }
+    });
+    $("editorApplyBtn").addEventListener("click", editorApplyPosition);
     const analyzeButton = $("analyzeBtn");
     if (analyzeButton) analyzeButton.addEventListener("click", () => analyzeGameGraph());
 
@@ -3404,10 +3721,19 @@ square.addEventListener("click", event => {
       appearanceSettings.pieceAnimation = event.target.checked; saveAppearanceSettings();
     });
     $("pieceSetSelect").addEventListener("change", event => {
-      appearanceSettings.pieceSet = event.target.value === "classic" ? "classic" : "modern";
+      appearanceSettings.pieceSet = ["symbols", "images", "flatclassic"].includes(event.target.value) ? event.target.value : "images";
       saveAppearanceSettings();
       renderBoard();
+      editorRenderPalette();
+      editorRenderBoard();
     });
+    document.querySelectorAll("[data-board-preset]").forEach(button => button.addEventListener("click", () => {
+      const preset = button.dataset.boardPreset;
+      if (!["classic", "wood", "blue", "graphite"].includes(preset)) return;
+      appearanceSettings.boardPreset = preset;
+      applyAppearanceSettings();
+      saveAppearanceSettings();
+    }));
     $("soundToggle").addEventListener("change", event => {
       appearanceSettings.soundEnabled = event.target.checked;
       saveAppearanceSettings();
@@ -3664,7 +3990,11 @@ square.addEventListener("click", event => {
 
       "searchInput", "backupInput", "backupBtn",
       "engineSide", "engineDepth", "engineStartBtn", "engineUndoBtn", "engineStatus",
-      "copyFenBtn", "engineAnalysisDepth", "engineAnalysisDepthValue"
+      "copyFenBtn", "engineAnalysisDepth", "engineAnalysisDepthValue", "positionEditorOpenBtn", "positionEditorBoard", "positionEditorCloseBtn",
+      "editorWhiteColorBtn", "editorBlackColorBtn", "editorPiecePalette", "editorEraseBtn",
+      "editorClearBtn", "editorInitialBtn", "editorTurn", "editorCastleK", "editorCastleQ",
+      "editorCastlek", "editorCastleq", "editorEp", "editorFenInput", "editorFenRefreshBtn",
+      "editorFenLoadBtn", "editorApplyBtn"
 
     ];
 

@@ -1,3 +1,27 @@
+Chess Study v3.2.29
+
+Изменения v3.2.29:
+- Набор №4 заменён на новый набор Flat Classic из предоставленных SVG-файлов.
+- Новый набор перенумерован как №3 и доступен в настройках фигур.
+- Добавлены 12 отдельных SVG-файлов: 6 белых и 6 чёрных фигур.
+- Палитра редактора позиции автоматически использует выбранный набор фигур.
+- Наборы №1 и №2 и четыре цветовые схемы доски сохранены.
+- Доска редактора и координаты не изменялись.
+
+Изменения v3.2.27:
+- Добавлены наборы фигур №3 Minimalist, №4 Classic Outline и №5 Rounded Modern.
+- Палитра редактора позиции использует выбранный набор фигур и выбранный цвет.
+- Удалены настройки индивидуального выбора цветов клеток; основная доска возвращена к классической зелёной схеме.
+- Доска редактора и координаты не изменялись.
+
+Chess Study v3.2.26 — main board color presets and custom colors
+
+Changes: added four selectable main-board color schemes and custom light/dark square color pickers. These settings affect only the main board; the position editor board and all coordinates remain unchanged.
+
+Chess Study v3.2.25 — position editor board coordinates and theme refinements
+
+Changes: corrected editor square colors so a1 is dark; added outside rank/file coordinates to the position editor using the same orientation behavior as the main board; restored green settings section icons in dark theme; changed castling checkboxes to green. The main board appearance and size are unchanged.
+
 Chess Study v3.2.19 — position annotations and move actions
 
 Changes: arrows and square marks are stored per move-tree position; left-click on the board clears annotations for the current position; right-click-drag draws arrows; right-click on a square cycles red, green, and clear; right-click on a move opens an actions menu with Delete move and Cancel. Deleting a move removes its continuation while preserving sibling variations.
@@ -24,7 +48,7 @@ Graph note:
 If browser audio is blocked, click/tap once on the page and then make or navigate a move.
 
 
- Chess Study v3.1.1 — график анализа, настройки, звуки, фигуры и Stockfish
+ Chess Study v3.2.24 — PWA, график анализа, настройки, звуки, фигуры и Stockfish
 
 1. Распакуйте эту папку в любое удобное место.
 2. Храните `index.html`, `app.js`, `style.css`, `audio/`, `chess_pieces/` и оба файла Stockfish вместе, в одной папке.
@@ -62,3 +86,41 @@ Install on iPhone:
 5. Launch from the home-screen icon. After the first successful online setup, the app shell and dependencies are cached for offline use.
 
 PWA installation requires HTTPS; opening index.html directly from Files does not enable service workers. The first setup requires internet. Use the in-app Backup feature before changing devices or clearing website data.
+
+
+v3.2.22 — Position Editor (development build)
+---------------------------------------------
+- Added a position editor in the Tools panel.
+- Add pieces by choosing a piece and clicking a square.
+- Move an existing piece by selecting it on the board and choosing a destination square.
+- Remove individual pieces or clear the editor board.
+- Choose the side to move and configure castling rights / en passant.
+- Import and export the position as FEN text.
+- Apply the custom position to the main board and analyze it with Stockfish.
+
+This is a development build. Validate custom positions before applying them; the chess rules library rejects invalid FEN positions (for example, positions without both kings).
+
+
+Development build v3.2.23: position editor layout and turn-order fixes; light-theme contrast improvements; updated first piece set (black image pieces + white Unicode-style pieces).
+
+
+Chess Study v3.2.24 — modal text contrast refinements, first-move label correction, and numbered piece sets (1: symbols, 2: image pieces). The image set restores image-based pieces for both colors.
+
+
+v3.2.28 — Piece set cleanup and board presets
+- Removed piece sets 3 (Minimalist) and 5 (Rounded Modern) from the app.
+- Kept piece set 4 (Classic Outline) and filled transparent interior areas with white in both white and black pieces.
+- Restored the four preset board color schemes; custom per-square color pickers are not included.
+- Board color schemes affect only the main board; the position editor board remains unchanged.
+
+
+v3.2.31
+- Added move context-menu actions to promote a variation to the main line or demote the main line to a variation.
+- Removed the “+ Вариант” toolbar button; variation management is available directly from move context menus.
+- Preserves the previous main line as an alternative when promoting a variation.
+
+
+v3.2.32
+- Fixed line switching from any move inside a variation, not only from the first move at the branching point.
+- Context-menu actions now locate the nearest branching point on the selected move path and reorder the entire continuation there.
+- Preserves nested variations and the full continuation when promoting or demoting a line.

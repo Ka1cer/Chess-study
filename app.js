@@ -4057,7 +4057,7 @@ square.addEventListener("click", event => {
         return;
       }
       setOnlineBusy(true);
-      onlineSocket.emit("room:join", { code: cleanCode, colorPreference: $("onlineJoinColorChoice").value });
+      onlineSocket.emit("room:join", { code: cleanCode });
     };
     $("playOnlineOpenBtn").addEventListener("click", () => connectOnlineSocket());
     onlineCreateButton.addEventListener("click", () => {

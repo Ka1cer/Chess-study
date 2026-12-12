@@ -3982,6 +3982,7 @@ square.addEventListener("click", event => {
         });
         onlineSocket.on("game:start", data => {
           onlineGameActive = true;
+          onlineModal.hidden = true;
           onlineExpectedPly = Number(data?.ply) || 0;
           onlineApplyingRemoteMove = true;
           flipped = onlineRoomRole === "black";
@@ -3991,8 +3992,15 @@ square.addEventListener("click", event => {
           setOnlineNotice("Партия началась", "Белые ходят первыми. Ходы передаются автоматически.", "ok");
           notify("Онлайн-партия началась!");
         });
-        onlineSocket.on("game:move", data => {
-          if (!onlineGameActive || !data?.move || Number(data.ply) !== onlineExpectedPly + 1) return;
+        const applyOnlineMove = data => {
+          if (!onlineGameActive || !data?.move) return;
+          const receivedPly = Number(data.ply);
+          if (receivedPly <= onlineExpectedPly) return;
+          if (receivedPly !== onlineExpectedPly + 1) {
+            setOnlineNotice("Потеряна синхронизация", `Ожидался ход №${onlineExpectedPly + 1}, получен №${receivedPly}. Переподключись к комнате.`, "error");
+            notify("Не удалось синхронизировать ход.");
+            return;
+          }
           let move = null;
           try {
             onlineApplyingRemoteMove = true;
@@ -4005,7 +4013,7 @@ square.addEventListener("click", event => {
           if (!move) {
             onlineApplyingRemoteMove = false;
             onlineGameActive = false;
-            setOnlineNotice("Ошибка синхронизации", "Сервер прислал ход, который не подходит к текущей позиции.", "error");
+            setOnlineNotice("Ошибка синхронизации", "Полученный ход не подходит к текущей позиции.", "error");
             notify("Ошибка синхронизации партии.");
             return;
           }
@@ -4013,7 +4021,7 @@ square.addEventListener("click", event => {
           currentNode = recorded.node;
           setActiveLeafFromNode(currentNode);
           cursor = moveTree.getNodePath(currentNode).length;
-          onlineExpectedPly = Number(data.ply);
+          onlineExpectedPly = receivedPly;
           selected = null;
           legalTargets = [];
           playMoveSound(move);
@@ -4021,7 +4029,9 @@ square.addEventListener("click", event => {
           updateEngineEndUI();
           onlineApplyingRemoteMove = false;
           $("onlineRoomStateText").textContent = `Ход ${onlineExpectedPly}. Сейчас ходят ${data.turn === "white" ? "белые" : "чёрные"}.`;
-        });
+        };
+        onlineSocket.on("game:move", applyOnlineMove);
+        onlineSocket.on("game:move-accepted", applyOnlineMove);
         onlineSocket.on("game:move-rejected", data => {
           notify(data?.message || "Сервер отклонил ход.");
           setOnlineNotice("Ход не принят", data?.message || "Проверь соединение и очередь хода.", "error");

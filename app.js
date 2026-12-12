@@ -81,6 +81,7 @@
   let onlineRoomRole = null;
   let onlineGameActive = false;
   let onlineApplyingRemoteMove = false;
+  let onlineClock = { visible: false, enabled: false, whiteMs: 0, blackMs: 0, active: null, serverNow: 0, receivedAt: 0, interval: null };
 
 
 
@@ -2162,7 +2163,56 @@ square.addEventListener("click", event => {
     return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
   }
 
+  function renderOnlineClocks() {
+    const white = $("whiteClock");
+    const black = $("blackClock");
+    if (!white || !black) return;
+    white.hidden = black.hidden = !onlineClock.visible || !onlineClock.enabled;
+    if (!onlineClock.visible || !onlineClock.enabled) return;
+    const elapsed = onlineClock.active ? Math.max(0, Date.now() - onlineClock.receivedAt) : 0;
+    const whiteMs = Math.max(0, onlineClock.whiteMs - (onlineClock.active === "white" ? elapsed : 0));
+    const blackMs = Math.max(0, onlineClock.blackMs - (onlineClock.active === "black" ? elapsed : 0));
+    white.textContent = formatClock(whiteMs);
+    black.textContent = formatClock(blackMs);
+    white.classList.toggle("low-time", whiteMs <= 10000);
+    black.classList.toggle("low-time", blackMs <= 10000);
+    white.classList.toggle("active-clock", onlineClock.active === "white");
+    black.classList.toggle("active-clock", onlineClock.active === "black");
+    white.setAttribute("aria-label", `White ${white.textContent}`);
+    black.setAttribute("aria-label", `Black ${black.textContent}`);
+  }
+
+  function setOnlineClock(snapshot) {
+    if (!snapshot || typeof snapshot.whiteMs !== "number" || typeof snapshot.blackMs !== "number") return;
+    onlineClock.visible = true;
+    onlineClock.enabled = true;
+    onlineClock.whiteMs = Math.max(0, snapshot.whiteMs);
+    onlineClock.blackMs = Math.max(0, snapshot.blackMs);
+    onlineClock.active = snapshot.active || null;
+    onlineClock.serverNow = Number(snapshot.serverNow) || Date.now();
+    onlineClock.receivedAt = Date.now();
+    if (onlineClock.interval === null) onlineClock.interval = setInterval(renderOnlineClocks, 100);
+    renderOnlineClocks();
+  }
+
+  function stopOnlineClock(hide = false) {
+    onlineClock.active = null;
+    if (hide) {
+      onlineClock.visible = false;
+      onlineClock.enabled = false;
+      if (onlineClock.interval !== null) clearInterval(onlineClock.interval);
+      onlineClock.interval = null;
+      const white = $("whiteClock"), black = $("blackClock");
+      if (white && black) {
+        white.hidden = black.hidden = true;
+        white.classList.remove("active-clock", "low-time");
+        black.classList.remove("active-clock", "low-time");
+      }
+    } else renderOnlineClocks();
+  }
+
   function renderEngineClocks() {
+    if (onlineClock.visible) { renderOnlineClocks(); return; }
     const white = $("whiteClock");
     const black = $("blackClock");
     if (!white || !black) return;
@@ -3953,6 +4003,7 @@ square.addEventListener("click", event => {
     const clearOnlineRoom = message => {
       onlineRoomCode = null;
       onlineRoomRole = null;
+      stopOnlineClock(true);
       $("onlineRoomResult").hidden = true;
       setOnlineBusy(false);
       if (message) notify(message);
@@ -4015,6 +4066,7 @@ square.addEventListener("click", event => {
           onlineGameActive = true;
           onlineModal.hidden = true;
           onlineExpectedPly = Number(data?.ply) || 0;
+          if (data?.clocks) setOnlineClock(data.clocks);
           onlineApplyingRemoteMove = true;
           flipped = onlineRoomRole === "black";
           resetGame();
@@ -4059,22 +4111,35 @@ square.addEventListener("click", event => {
           goTo(cursor);
           updateEngineEndUI();
           onlineApplyingRemoteMove = false;
+          if (data.clocks) setOnlineClock(data.clocks);
           $("onlineRoomStateText").textContent = `Ход ${onlineExpectedPly}. Сейчас ходят ${data.turn === "white" ? "белые" : "чёрные"}.`;
         };
         onlineSocket.on("game:move", applyOnlineMove);
         onlineSocket.on("game:move-accepted", applyOnlineMove);
+        onlineSocket.on("game:over", data => {
+          onlineGameActive = false;
+          stopOnlineClock(false);
+          const message = data?.result === "timeout"
+            ? `Время вышло. Победили ${data.winner === "white" ? "белые" : "чёрные"}.`
+            : data?.result === "mate" ? "Мат! Партия завершена." : "Ничья. Партия завершена.";
+          $("onlineRoomStateText").textContent = message;
+          setOnlineNotice("Партия завершена", message, "ok");
+          notify(message);
+        });
         onlineSocket.on("game:move-rejected", data => {
           notify(data?.message || "Сервер отклонил ход.");
           setOnlineNotice("Ход не принят", data?.message || "Проверь соединение и очередь хода.", "error");
         });
         onlineSocket.on("room:player-left", data => {
           onlineGameActive = false;
+          stopOnlineClock(false);
           $("onlineRoomStateText").textContent = data?.message || "Соперник отключился. Можно пригласить другого игрока.";
           setOnlineNotice("Соперник отключился", "Комната ожидает второго игрока.", "error");
         });
         onlineSocket.on("room:left", () => {
           onlineGameActive = false;
           onlineExpectedPly = 0;
+          stopOnlineClock(true);
           clearOnlineRoom("Ты покинул комнату.");
         });
         onlineSocket.on("room:error", data => {
@@ -4105,7 +4170,11 @@ square.addEventListener("click", event => {
       if (!onlineSocketReady || !onlineSocket?.connected) { connectOnlineSocket(); notify("Подключаемся к серверу. Попробуй ещё раз через несколько секунд."); return; }
       if (onlineRoomCode) return;
       setOnlineBusy(true);
-      onlineSocket.emit("room:create", { colorPreference: $("onlineColorChoice").value });
+      onlineSocket.emit("room:create", {
+        colorPreference: $("onlineColorChoice").value,
+        initialTimeMs: Number($("onlineBaseTime").value || 1) * 60000,
+        incrementMs: Number($("onlineIncrement").value || 0) * 1000
+      });
     });
     onlineJoinButton.addEventListener("click", () => joinOnlineRoom($("onlineRoomCodeInput").value));
     $("onlineRoomCodeInput").addEventListener("keydown", event => {

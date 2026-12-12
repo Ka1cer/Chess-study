@@ -76,6 +76,12 @@
 
   let currentId = null;
 
+  // Shared state: commitMove is defined outside the online UI initializer.
+  let onlineSocket = null;
+  let onlineRoomRole = null;
+  let onlineGameActive = false;
+  let onlineApplyingRemoteMove = false;
+
 
 
   let dragFrom = null;
@@ -3913,12 +3919,8 @@ square.addEventListener("click", event => {
     document.querySelectorAll(".online-time-category").forEach(button => button.addEventListener("click", () => updateOnlineTimeCategory(button.dataset.timeCategory)));
     updateOnlineTimeCategory("bullet");
     const ONLINE_SERVER_URL = "https://chess-study-server.onrender.com";
-    let onlineSocket = null;
     let onlineRoomCode = null;
-    let onlineRoomRole = null;
     let onlineSocketReady = false;
-    let onlineGameActive = false;
-    let onlineApplyingRemoteMove = false;
     let onlineExpectedPly = 0;
     const onlineNotice = $("onlineConnectionNotice");
     const onlineCreateButton = $("onlineCreateRoomBtn");

@@ -79,7 +79,6 @@
 
 
   let dragFrom = null;
-  let pendingPointerDrag = null;
   let activePointerDrag = null;
   let suppressNextBoardClick = false;
   let suppressNextSquareClick = false;
@@ -1332,21 +1331,47 @@
               !engineGameEnded &&
               game.turn() === engineColor &&
               pieceAtSquare.color === (engineColor === "w" ? "b" : "w");
-            if (event.button !== 0 || !event.isPrimary || activePointerDrag || pendingPointerDrag ||
+            if (event.button !== 0 || activePointerDrag ||
                 (pieceAtSquare.color !== game.turn() && !premoveInput)) return;
 
-            // Do not cancel pointerdown: a normal press/release must still
-            // produce the square click used by click-to-move.
+            if (selected === sq) {
+              event.preventDefault();
+              const annotations = getCurrentAnnotations();
+              if (annotations.arrows.length || Object.keys(annotations.squares).length) clearCurrentAnnotations();
+              selected = null;
+              legalTargets = [];
+              suppressNextSquareClick = true;
+              setTimeout(() => { suppressNextSquareClick = false; }, 0);
+              renderBoard();
+              return;
+            }
+
+            event.preventDefault();
+            dragFrom = sq;
+            selected = sq;
+            legalTargets = premoveInput ? [] : game.moves({ square: sq, verbose: true }).map(move => move.to);
             const rect = piece.getBoundingClientRect();
-            pendingPointerDrag = {
-              from: sq,
-              pointerId: event.pointerId,
-              startX: event.clientX,
-              startY: event.clientY,
-              rect,
-              element: piece,
-              pieceColor: pieceAtSquare.color
-            };
+            const floating = piece;
+            floating.classList.add("piece-dragging");
+            floating.style.position = "fixed";
+            floating.style.left = `${event.clientX - rect.width / 2}px`;
+            floating.style.top = `${event.clientY - rect.height / 2}px`;
+            floating.style.width = `${rect.width}px`;
+            floating.style.height = `${rect.height}px`;
+            floating.style.margin = "0";
+            floating.style.zIndex = "99999";
+            floating.style.pointerEvents = "none";
+            floating.style.transform = "none";
+            document.body.appendChild(floating);
+            activePointerDrag = { from: sq, pointerId: event.pointerId, element: floating };
+            renderBoard();
+            floating.style.position = "fixed";
+            floating.style.left = `${event.clientX - rect.width / 2}px`;
+            floating.style.top = `${event.clientY - rect.height / 2}px`;
+            floating.style.width = `${rect.width}px`;
+            floating.style.height = `${rect.height}px`;
+            floating.style.zIndex = "99999";
+            floating.style.pointerEvents = "none";
           });
           if (activePointerDrag && activePointerDrag.from === sq) piece.style.visibility = "hidden";
           square.appendChild(piece);
@@ -1449,62 +1474,14 @@ square.addEventListener("click", event => {
   }
 
   document.addEventListener("pointermove", event => {
-    if (pendingPointerDrag && event.pointerId === pendingPointerDrag.pointerId && !activePointerDrag) {
-      const pending = pendingPointerDrag;
-      const distance = Math.hypot(event.clientX - pending.startX, event.clientY - pending.startY);
-      if (distance >= 6) {
-        const premoveInput = engineMode &&
-          appearanceSettings.premovesEnabled !== false &&
-          !engineGameEnded &&
-          game.turn() === engineColor &&
-          pending.pieceColor === (engineColor === "w" ? "b" : "w");
-        const floating = pending.element.cloneNode(true);
-        floating.classList.add("piece-dragging");
-        floating.style.position = "fixed";
-        floating.style.left = `${pending.startX - pending.rect.width / 2}px`;
-        floating.style.top = `${pending.startY - pending.rect.height / 2}px`;
-        floating.style.width = `${pending.rect.width}px`;
-        floating.style.height = `${pending.rect.height}px`;
-        floating.style.margin = "0";
-        floating.style.zIndex = "99999";
-        floating.style.pointerEvents = "none";
-        floating.style.transform = "none";
-        document.body.appendChild(floating);
-        activePointerDrag = {
-          from: pending.from,
-          pointerId: pending.pointerId,
-          element: floating,
-          premoveInput
-        };
-        pendingPointerDrag = null;
-        dragFrom = activePointerDrag.from;
-        renderBoard();
-      }
-    }
-
     if (!activePointerDrag || event.pointerId !== activePointerDrag.pointerId) return;
     event.preventDefault();
     const el = activePointerDrag.element;
     el.style.left = `${event.clientX - el.offsetWidth / 2}px`;
     el.style.top = `${event.clientY - el.offsetHeight / 2}px`;
   }, { passive: false });
-
-  document.addEventListener("pointerup", event => {
-    if (pendingPointerDrag && event.pointerId === pendingPointerDrag.pointerId) {
-      // A click without meaningful movement: leave the native click event alone.
-      pendingPointerDrag = null;
-      return;
-    }
-    finishPointerDrag(event, false);
-  });
-
-  document.addEventListener("pointercancel", event => {
-    if (pendingPointerDrag && event.pointerId === pendingPointerDrag.pointerId) {
-      pendingPointerDrag = null;
-      return;
-    }
-    finishPointerDrag(event, true);
-  });
+  document.addEventListener("pointerup", event => finishPointerDrag(event, false));
+  document.addEventListener("pointercancel", event => finishPointerDrag(event, true));
 
   function queueEnginePremove(from, to) {
     if (!engineMode || game.turn() !== engineColor || appearanceSettings.premovesEnabled === false || engineGameEnded) return false;

@@ -106,7 +106,7 @@
 
   // ---------- Appearance preferences ----------
   const APPEARANCE_STORE = "chess-study-appearance-v1";
-  let appearanceSettings = { theme: "system", liquidGlass: false, glassStrength: 65, glassOpacity: 65, pieceAnimation: true, pieceSet: "images", soundEnabled: true, background: "", boardPreset: "classic", boardLightColor: "#eeeed2", boardDarkColor: "#769656" };
+  let appearanceSettings = { theme: "system", liquidGlass: false, glassStrength: 65, glassOpacity: 65, pieceAnimation: true, pieceSet: "images", soundEnabled: true, premovesEnabled: true, background: "", boardPreset: "classic", boardLightColor: "#eeeed2", boardDarkColor: "#769656" };
   let lastRenderedCursor = null;
 
   // ---------- Stockfish game mode ----------
@@ -124,7 +124,10 @@
   let ignoreNextBestmove = false;
   let evaluationTurn = "w";
   let engineGameEnded = false;
+  let premoveQueue = [];
+  let premoveFrom = null;
   let pendingPromotion = null;
+  let engineClock = { enabled: false, initialMs: 0, incrementMs: 0, whiteMs: 0, blackMs: 0, active: null, lastTick: 0, interval: null };
 
 
 
@@ -266,6 +269,8 @@
     const themeSelect = $("themeSelect");
     const glassToggle = $("liquidGlassToggle"), glassStrength = $("glassStrength"), glassOpacity = $("glassOpacity");
     const glassValue = $("glassStrengthValue"), opacityValue = $("glassOpacityValue"), animationToggle = $("pieceAnimationToggle");
+    const premovesToggle = $("premovesToggle");
+    if (premovesToggle) premovesToggle.checked = appearanceSettings.premovesEnabled !== false;
     const pieceSetSelect = $("pieceSetSelect");
     const soundToggle = $("soundToggle");
     if (themeSelect) themeSelect.value = theme;
@@ -1152,6 +1157,10 @@
     const topRow = flipped ? whiteRow : blackRow;
     const bottomRow = flipped ? blackRow : whiteRow;
 
+    blackRow.classList.remove("top-player-row");
+    whiteRow.classList.remove("top-player-row");
+    topRow.classList.add("top-player-row");
+
     panel.insertBefore(topRow, frame);
     frame.insertAdjacentElement("afterend", bottomRow);
   }
@@ -1317,7 +1326,13 @@
           piece.draggable = false;
           piece.dataset.from = sq;
           piece.addEventListener("pointerdown", event => {
-            if (event.button !== 0 || activePointerDrag || pieceAtSquare.color !== game.turn()) return;
+            const premoveInput = engineMode &&
+              appearanceSettings.premovesEnabled !== false &&
+              !engineGameEnded &&
+              game.turn() === engineColor &&
+              pieceAtSquare.color === (engineColor === "w" ? "b" : "w");
+            if (event.button !== 0 || activePointerDrag ||
+                (pieceAtSquare.color !== game.turn() && !premoveInput)) return;
             if (selected === sq) {
               event.preventDefault();
               const annotations = getCurrentAnnotations();
@@ -1332,7 +1347,7 @@
             event.preventDefault();
             dragFrom = sq;
             selected = sq;
-            legalTargets = game.moves({ square: sq, verbose: true }).map(move => move.to);
+            legalTargets = premoveInput ? [] : game.moves({ square: sq, verbose: true }).map(move => move.to);
             const rect = piece.getBoundingClientRect();
             const floating = piece;
             floating.classList.add("piece-dragging");
@@ -1399,6 +1414,40 @@ square.addEventListener("click", event => {
 
 
 
+  document.addEventListener("contextmenu", event => {
+    if (!engineMode || appearanceSettings.premovesEnabled === false || game.turn() !== engineColor || engineGameEnded) return;
+    event.preventDefault();
+    if (premoveFrom) { premoveFrom = null; selected = null; legalTargets = []; }
+    else if (premoveQueue.length) premoveQueue.pop();
+    setEngineStatus(`Премувы в очереди: ${premoveQueue.length}/4`);
+    renderBoard();
+  });
+
+  function executeNextPremove() {
+    if (!engineMode || engineGameEnded || engineThinking || !premoveQueue.length || game.turn() === engineColor) return false;
+    const next = premoveQueue.shift();
+    let move = null;
+    try { move = game.move({ from: next.from, to: next.to, promotion: "q" }); } catch {}
+    if (!move) {
+      setEngineStatus("Премув отменён: ход больше невозможен");
+      if (premoveQueue.length) return executeNextPremove();
+      renderBoard();
+      return false;
+    }
+    // Record the premove exactly like a normal move.
+    playMoveSound(move);
+    completeEngineClockMove(move.color);
+    const recorded = moveTree.addMove(currentNode, move);
+    currentNode = recorded.node; setActiveLeafFromNode(currentNode);
+    cursor = moveTree.getNodePath(currentNode).length;
+    selected = null; legalTargets = [];
+    goTo(cursor); updateEngineEndUI();
+    if (!isCompletedPosition() && engineWorker && game.turn() === engineColor) {
+      engineMoveTimer = setTimeout(() => { engineMoveTimer = null; requestEngineMove(); }, ENGINE_MOVE_DELAY_MS);
+    }
+    return true;
+  }
+
   function finishPointerDrag(event, cancelled = false) {
     if (!activePointerDrag || (event && event.pointerId !== activePointerDrag.pointerId)) return;
     const drag = activePointerDrag;
@@ -1411,8 +1460,14 @@ square.addEventListener("click", event => {
       const target = document.elementFromPoint(event.clientX, event.clientY);
       const square = target && target.closest ? target.closest(".square") : null;
       const to = square && square.dataset.square;
-      if (to && to !== drag.from) tryMove(drag.from, to, "drag");
-      else renderBoard();
+      if (to && to !== drag.from) {
+        if (engineMode && game.turn() === engineColor && appearanceSettings.premovesEnabled !== false && !engineGameEnded) {
+          const draggedPiece = game.get(drag.from);
+          const humanColor = engineColor === "w" ? "b" : "w";
+          if (draggedPiece && draggedPiece.color === humanColor) queueEnginePremove(drag.from, to);
+          else renderBoard();
+        } else tryMove(drag.from, to, "drag");
+      } else renderBoard();
     } else renderBoard();
   }
 
@@ -1426,7 +1481,33 @@ square.addEventListener("click", event => {
   document.addEventListener("pointerup", event => finishPointerDrag(event, false));
   document.addEventListener("pointercancel", event => finishPointerDrag(event, true));
 
+  function queueEnginePremove(from, to) {
+    if (!engineMode || game.turn() !== engineColor || appearanceSettings.premovesEnabled === false || engineGameEnded) return false;
+    if (premoveQueue.length >= 4) { notify("Максимум 4 премува."); return false; }
+    premoveQueue.push({ from, to });
+    premoveFrom = null;
+    selected = null;
+    legalTargets = [];
+    setEngineStatus(`Премувы в очереди: ${premoveQueue.length}/4`);
+    renderBoard();
+    return true;
+  }
+
   function onSquareClick(sq) {
+    if (engineMode && game.turn() === engineColor && appearanceSettings.premovesEnabled !== false && !engineGameEnded) {
+      const pieceForPremove = game.get(sq);
+      if (!premoveFrom) {
+        if (pieceForPremove && pieceForPremove.color === (engineColor === "w" ? "b" : "w")) {
+          premoveFrom = sq; selected = sq;
+          legalTargets = game.moves({ square: sq, verbose: true }).map(move => move.to);
+          renderBoard();
+        }
+      } else {
+        if (sq === premoveFrom) { premoveFrom = null; selected = null; legalTargets = []; renderBoard(); return; }
+        queueEnginePremove(premoveFrom, sq);
+      }
+      return;
+    }
 
     const piece = game.get(sq);
 
@@ -1481,7 +1562,7 @@ square.addEventListener("click", event => {
     const bar = $("evaluationBar");
     const value = $("evaluationValue");
     const ended = engineMode && isCompletedPosition();
-    if (ended) engineGameEnded = true;
+    if (ended) { engineGameEnded = true; stopEngineClock(); }
     if (button) {
       button.hidden = !engineMode;
       button.disabled = !engineMode || engineGameEnded;
@@ -1495,6 +1576,7 @@ square.addEventListener("click", event => {
   function resignEngineGame() {
     if (!engineMode || engineGameEnded || isCompletedPosition()) return;
     engineGameEnded = true;
+    stopEngineClock();
     stopEngineSearch();
     setEngineStatus("Resigned");
     if (typeof game.turn === "function") {
@@ -1647,6 +1729,7 @@ square.addEventListener("click", event => {
           const from = uci.slice(0, 2);
           const to = uci.slice(2, 4);
           const promotion = uci[4] || "q";
+          const movingSide = game.turn();
           const move = game.move({ from, to, promotion });
           if (!move) {
             setEngineStatus("Engine move error");
@@ -1654,6 +1737,7 @@ square.addEventListener("click", event => {
             return;
           }
           playMoveSound(move);
+          completeEngineClockMove(movingSide);
           const recorded = moveTree.addMove(currentNode, move);
           currentNode = recorded.node;
           setActiveLeafFromNode(currentNode);
@@ -1663,6 +1747,9 @@ square.addEventListener("click", event => {
           goTo(cursor);
           updateEngineEndUI();
           setEngineStatus(isCompletedPosition() ? "Game over" : "Your turn");
+          if (!isCompletedPosition() && premoveQueue.length && appearanceSettings.premovesEnabled !== false) {
+            executeNextPremove();
+          }
           if (!isCompletedPosition() && engineWorker) requestEngineEvaluation();
           return;
         }
@@ -2033,6 +2120,83 @@ square.addEventListener("click", event => {
     engineWorker.postMessage("go depth " + Number($("engineDepth").value || 10));
   }
 
+  function formatClock(ms) {
+    const total = Math.max(0, Math.ceil(ms / 1000));
+    const minutes = Math.floor(total / 60);
+    const seconds = total % 60;
+    return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+  }
+
+  function renderEngineClocks() {
+    const white = $("whiteClock");
+    const black = $("blackClock");
+    if (!white || !black) return;
+    white.hidden = black.hidden = !engineMode || !engineClock.enabled;
+    if (!engineClock.enabled) return;
+    white.textContent = formatClock(engineClock.whiteMs);
+    black.textContent = formatClock(engineClock.blackMs);
+    white.classList.toggle("low-time", engineClock.whiteMs <= 10000);
+    black.classList.toggle("low-time", engineClock.blackMs <= 10000);
+    white.setAttribute("aria-label", `White ${white.textContent}`);
+    black.setAttribute("aria-label", `Black ${black.textContent}`);
+  }
+
+  function stopEngineClock() {
+    if (engineClock.interval !== null) clearInterval(engineClock.interval);
+    engineClock.interval = null;
+    engineClock.active = null;
+    engineClock.lastTick = 0;
+  }
+
+  function tickEngineClock() {
+    if (!engineClock.enabled || !engineClock.active || engineGameEnded) return;
+    const now = Date.now();
+    const elapsed = Math.max(0, now - engineClock.lastTick);
+    engineClock.lastTick = now;
+    const key = engineClock.active === "w" ? "whiteMs" : "blackMs";
+    engineClock[key] = Math.max(0, engineClock[key] - elapsed);
+    renderEngineClocks();
+    if (engineClock[key] <= 0) {
+      const flaggedSide = engineClock.active;
+      stopEngineClock();
+      engineGameEnded = true;
+      stopEngineSearch();
+      const winner = flaggedSide === "w" ? "Black" : "White";
+      setEngineStatus(`${winner} wins on time`);
+      if (typeof game.header === "function") game.header("Result", winner === "White" ? "1-0" : "0-1");
+      updateEngineEndUI();
+      notify(`${winner} wins on time.`);
+    }
+  }
+
+  function startEngineClock() {
+    stopEngineClock();
+    const minutes = Number($("engineBaseTime")?.value || 0);
+    engineClock.enabled = minutes > 0;
+    engineClock.initialMs = minutes * 60000;
+    engineClock.incrementMs = Number($("engineIncrement")?.value || 0) * 1000;
+    engineClock.whiteMs = engineClock.blackMs = engineClock.initialMs;
+    if (engineClock.enabled) {
+      engineClock.active = game.turn();
+      engineClock.lastTick = Date.now();
+      engineClock.interval = setInterval(tickEngineClock, 100);
+    }
+    renderEngineClocks();
+  }
+
+  function completeEngineClockMove(mover) {
+    if (!engineClock.enabled || engineGameEnded) return;
+    const key = mover === "w" ? "whiteMs" : "blackMs";
+    engineClock[key] += engineClock.incrementMs;
+    if (isCompletedPosition()) {
+      stopEngineClock();
+    } else {
+      engineClock.active = game.turn();
+      engineClock.lastTick = Date.now();
+    }
+    renderEngineClocks();
+  }
+
   function startEngineGame() {
     closeEngine();
     engineMode = true;
@@ -2053,8 +2217,10 @@ square.addEventListener("click", event => {
     updateEngineEndUI();
     setEngineStatus("Loading Stockfish…");
     $("engineUndoBtn").disabled = false;
+    startEngineClock();
 
     if (!createEngine()) {
+      stopEngineClock();
       engineMode = false;
       $("engineUndoBtn").disabled = true;
       return;
@@ -2072,6 +2238,7 @@ square.addEventListener("click", event => {
     // Remove the player's move and the engine's reply as one complete turn.
     const target = Math.max(0, cursor - 2);
     goTo(target);
+    if (engineClock.enabled) { engineClock.active = game.turn(); engineClock.lastTick = Date.now(); }
 
     if (wasThinking && createEngine()) {
       setEngineStatus("Loading Stockfish…");
@@ -2103,6 +2270,7 @@ square.addEventListener("click", event => {
     }
 
     const parentNode = currentNode;
+    const movingSide = game.turn();
     let move;
     try {
       move = game.move({ from, to, promotion });
@@ -2119,6 +2287,7 @@ square.addEventListener("click", event => {
     }
 
     playMoveSound(move);
+    if (engineMode) completeEngineClockMove(movingSide);
     const recorded = moveTree.addMove(parentNode, move);
     currentNode = recorded.node;
     setActiveLeafFromNode(currentNode);
@@ -3275,6 +3444,7 @@ square.addEventListener("click", event => {
 
 
   function resetGame() {
+    if (!engineMode) { stopEngineClock(); engineClock.enabled = false; renderEngineClocks(); }
     engineGameEnded = false;
     pendingPromotion = null;
     if ($("promotionModal")) $("promotionModal").hidden = true;    renderEvaluation(0);
@@ -3529,7 +3699,10 @@ square.addEventListener("click", event => {
     }
     if (engineMode) {
       closeEngine();
+      stopEngineClock();
+      engineClock.enabled = false;
       engineMode = false;
+      renderEngineClocks();
       engineGameEnded = false;
       $("engineUndoBtn").disabled = true;
       setEngineStatus("Engine is off");
@@ -3661,6 +3834,186 @@ square.addEventListener("click", event => {
     // Unlock browser audio on the first genuine user interaction so that
     // Stockfish replies can also produce sounds later in the game.
     document.addEventListener("pointerdown", unlockChessAudio);
+    const onlineModal = $("onlineModal");
+    const onlineCreateTab = $("onlineCreateTab");
+    const onlineJoinTab = $("onlineJoinTab");
+    const setOnlineTab = tab => {
+      const creating = tab === "create";
+      $("onlineCreatePanel").hidden = !creating;
+      $("onlineJoinPanel").hidden = creating;
+      onlineCreateTab.classList.toggle("active", creating);
+      onlineJoinTab.classList.toggle("active", !creating);
+      onlineCreateTab.setAttribute("aria-selected", String(creating));
+      onlineJoinTab.setAttribute("aria-selected", String(!creating));
+    };
+    $("playOnlineOpenBtn").addEventListener("click", () => { onlineModal.hidden = false; setOnlineTab("create"); });
+    $("onlineModalCloseBtn").addEventListener("click", () => { onlineModal.hidden = true; });
+    onlineModal.addEventListener("click", event => { if (event.target === onlineModal) onlineModal.hidden = true; });
+    onlineCreateTab.addEventListener("click", () => setOnlineTab("create"));
+    onlineJoinTab.addEventListener("click", () => setOnlineTab("join"));
+    const onlineTimePresets = {
+      bullet: { times: [1, 2], selected: 1, increment: 1 },
+      blitz: { times: [3, 5], selected: 5, increment: 0 },
+      rapid: { times: [10, 15, 30], selected: 10, increment: 0 }
+    };
+    const updateOnlineTimeCategory = category => {
+      const preset = onlineTimePresets[category] || onlineTimePresets.bullet;
+      document.querySelectorAll(".online-time-category").forEach(button => {
+        const active = button.dataset.timeCategory === category;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-pressed", String(active));
+      });
+      const timeSelect = $("onlineBaseTime");
+      timeSelect.innerHTML = preset.times.map(minutes => `<option value="${minutes}">${minutes} ${minutes === 1 ? "минута" : "минут"}</option>`).join("");
+      timeSelect.value = String(preset.selected);
+      $("onlineIncrement").value = String(preset.increment);
+    };
+    document.querySelectorAll(".online-time-category").forEach(button => button.addEventListener("click", () => updateOnlineTimeCategory(button.dataset.timeCategory)));
+    updateOnlineTimeCategory("bullet");
+    const ONLINE_SERVER_URL = "https://chess-study-server.onrender.com";
+    let onlineSocket = null;
+    let onlineRoomCode = null;
+    let onlineRoomRole = null;
+    let onlineSocketReady = false;
+    const onlineNotice = $("onlineConnectionNotice");
+    const onlineCreateButton = $("onlineCreateRoomBtn");
+    const onlineJoinButton = $("onlineJoinRoomBtn");
+    const setOnlineNotice = (title, detail, state = "ok") => {
+      if (!onlineNotice) return;
+      onlineNotice.classList.toggle("is-connected", state === "ok");
+      onlineNotice.classList.toggle("is-error", state === "error");
+      onlineNotice.querySelector("strong").textContent = title;
+      onlineNotice.querySelector("small").textContent = detail;
+    };
+    const setOnlineBusy = busy => {
+      onlineCreateButton.disabled = busy || !onlineSocketReady || !!onlineRoomCode;
+      onlineJoinButton.disabled = busy || !onlineSocketReady || !!onlineRoomCode;
+      onlineCreateButton.textContent = busy ? "Подключение…" : "Создать комнату";
+      onlineJoinButton.textContent = busy ? "Подключение…" : "Присоединиться";
+    };
+    const showOnlineRoom = (code, role, status) => {
+      onlineRoomCode = String(code);
+      onlineRoomRole = role;
+      $("onlineRoomResult").hidden = false;
+      $("onlineRoomCodeValue").textContent = onlineRoomCode;
+      $("onlineRoomStateText").textContent = status === "ready"
+        ? "Оба игрока в комнате. Можно переходить к следующему этапу — синхронизации партии."
+        : "Комната создана. Отправь код или приглашение другу и дождись его подключения.";
+      setOnlineBusy(false);
+      onlineCreateButton.disabled = true;
+      onlineJoinButton.disabled = true;
+    };
+    const clearOnlineRoom = message => {
+      onlineRoomCode = null;
+      onlineRoomRole = null;
+      $("onlineRoomResult").hidden = true;
+      setOnlineBusy(false);
+      if (message) notify(message);
+    };
+    const connectOnlineSocket = () => {
+      if (onlineSocket?.connected) return;
+      if (typeof window.io !== "function") {
+        setOnlineNotice("Не удалось загрузить Socket.IO", "Проверь подключение к интернету и перезагрузи страницу.", "error");
+        return;
+      }
+      if (!onlineSocket) {
+        onlineSocket = window.io(ONLINE_SERVER_URL, { transports: ["websocket", "polling"], reconnection: true });
+        onlineSocket.on("connect", () => {
+          onlineSocketReady = true;
+          setOnlineNotice("Сервер подключён", "Соединение с Render установлено.", "ok");
+          setOnlineBusy(false);
+          const inviteCode = new URLSearchParams(location.search).get("room");
+          if (inviteCode && !onlineRoomCode) {
+            $("onlineRoomCodeInput").value = inviteCode;
+            setOnlineTab("join");
+            joinOnlineRoom(inviteCode);
+          }
+        });
+        onlineSocket.on("disconnect", () => {
+          onlineSocketReady = false;
+          setOnlineNotice("Соединение потеряно", "Пытаемся восстановить связь с сервером…", "error");
+          setOnlineBusy(true);
+        });
+        onlineSocket.on("connect_error", error => {
+          onlineSocketReady = false;
+          setOnlineNotice("Не удалось подключиться", error?.message || "Сервер временно недоступен.", "error");
+          setOnlineBusy(true);
+        });
+        onlineSocket.on("room:created", data => {
+          showOnlineRoom(data.code, data.color || "white", data.status || "waiting");
+          setOnlineNotice("Комната создана", "Ожидаем подключения второго игрока.", "ok");
+        });
+        onlineSocket.on("room:joined", data => {
+          showOnlineRoom(data.code, data.color || "black", data.status || "ready");
+          setOnlineNotice("Ты присоединился к комнате", "Оба игрока подключены.", "ok");
+        });
+        onlineSocket.on("room:player-joined", () => {
+          $("onlineRoomStateText").textContent = "Соперник подключился! Оба игрока в комнате.";
+          setOnlineNotice("Соперник подключился", "Комната готова к следующему этапу — запуску партии.", "ok");
+          notify("Друг подключился к комнате!");
+        });
+        onlineSocket.on("room:player-left", data => {
+          $("onlineRoomStateText").textContent = data?.message || "Соперник отключился. Можно пригласить другого игрока.";
+          setOnlineNotice("Соперник отключился", "Комната ожидает второго игрока.", "error");
+        });
+        onlineSocket.on("room:left", () => clearOnlineRoom("Ты покинул комнату."));
+        onlineSocket.on("room:error", data => {
+          setOnlineBusy(false);
+          notify(data?.message || "Ошибка комнаты.");
+          setOnlineNotice("Ошибка комнаты", data?.message || "Не удалось выполнить действие.", "error");
+        });
+      }
+      if (!onlineSocket.connected) {
+        setOnlineNotice("Подключаемся к серверу…", "Render может запускаться до 50 секунд после простоя.", "pending");
+        onlineSocket.connect();
+      }
+    };
+    const joinOnlineRoom = code => {
+      const cleanCode = String(code || "").trim();
+      if (!cleanCode) { notify("Введи код комнаты."); $("onlineRoomCodeInput").focus(); return; }
+      if (!onlineSocketReady || !onlineSocket?.connected) {
+        notify("Подожди подключения к серверу.");
+        connectOnlineSocket();
+        return;
+      }
+      setOnlineBusy(true);
+      onlineSocket.emit("room:join", { code: cleanCode });
+    };
+    $("playOnlineOpenBtn").addEventListener("click", () => connectOnlineSocket());
+    onlineCreateButton.addEventListener("click", () => {
+      if (!onlineSocketReady || !onlineSocket?.connected) { connectOnlineSocket(); notify("Подключаемся к серверу. Попробуй ещё раз через несколько секунд."); return; }
+      if (onlineRoomCode) return;
+      setOnlineBusy(true);
+      onlineSocket.emit("room:create");
+    });
+    onlineJoinButton.addEventListener("click", () => joinOnlineRoom($("onlineRoomCodeInput").value));
+    $("onlineRoomCodeInput").addEventListener("keydown", event => {
+      if (event.key === "Enter") joinOnlineRoom($("onlineRoomCodeInput").value);
+    });
+    $("onlineCopyInviteBtn").addEventListener("click", async () => {
+      if (!onlineRoomCode) return;
+      const inviteUrl = `${location.origin}${location.pathname}?room=${encodeURIComponent(onlineRoomCode)}`;
+      try {
+        await navigator.clipboard.writeText(inviteUrl);
+        notify("Ссылка-приглашение скопирована.");
+      } catch {
+        const fallback = document.createElement("textarea");
+        fallback.value = inviteUrl;
+        fallback.style.position = "fixed";
+        fallback.style.opacity = "0";
+        document.body.appendChild(fallback);
+        fallback.select();
+        const copied = document.execCommand("copy");
+        fallback.remove();
+        notify(copied ? "Ссылка-приглашение скопирована." : "Код комнаты: " + onlineRoomCode);
+      }
+    });
+    $("onlineLeaveRoomBtn").addEventListener("click", () => {
+      if (onlineSocket?.connected && onlineRoomCode) onlineSocket.emit("room:leave");
+      else clearOnlineRoom("Комната закрыта.");
+    });
+    connectOnlineSocket();
+
     const engineModal = $("engineModal");
     const settingsModal = $("settingsModal");
     const detailsModal = $("detailsModal");
@@ -3720,6 +4073,19 @@ square.addEventListener("click", event => {
     $("pieceAnimationToggle").addEventListener("change", event => {
       appearanceSettings.pieceAnimation = event.target.checked; saveAppearanceSettings();
     });
+    const premovesToggle = $("premovesToggle");
+    if (premovesToggle) {
+      premovesToggle.addEventListener("change", event => {
+        appearanceSettings.premovesEnabled = event.target.checked;
+        premoveQueue = [];
+        premoveFrom = null;
+        selected = null;
+        legalTargets = [];
+        saveAppearanceSettings();
+        renderBoard();
+        setEngineStatus(event.target.checked ? "Премувы включены" : "Премувы выключены");
+      });
+    }
     $("pieceSetSelect").addEventListener("change", event => {
       appearanceSettings.pieceSet = ["symbols", "images", "flatclassic"].includes(event.target.value) ? event.target.value : "images";
       saveAppearanceSettings();
@@ -3757,6 +4123,7 @@ square.addEventListener("click", event => {
       if (event.key === "Escape") {
         settingsModal.hidden = true;
         engineModal.hidden = true;
+        if (onlineModal) onlineModal.hidden = true;
         detailsModal.hidden = true;
         $("engineLinesSettingsModal").hidden = true;
         if (gamesModal) gamesModal.hidden = true;
@@ -3772,7 +4139,10 @@ square.addEventListener("click", event => {
     $("newGameBtn").addEventListener("click", () => {
       if (engineMode) {
         closeEngine();
+        stopEngineClock();
+        engineClock.enabled = false;
         engineMode = false;
+        renderEngineClocks();
         engineGameEnded = false;
         $("engineUndoBtn").disabled = true;
         setEngineStatus("Engine is off");

@@ -1386,3 +1386,138 @@ body.light-theme .settings-group-icon {
 .move-context-menu button:disabled:hover {
   background: transparent;
 }
+
+
+/* Multiplayer interface preview */
+.online-nav-btn{border:1px solid #536a3e!important;background:linear-gradient(135deg,#35462b,#293522)!important;color:#d9f0c1!important}
+.online-dialog{width:min(100%,480px);padding:22px;box-shadow:0 22px 80px #000b;max-height:min(92vh,760px);overflow:auto}
+.online-dialog .section-title{align-items:flex-start;margin-bottom:8px}
+.online-dialog .section-title h2{font-size:23px;margin-top:3px}
+.online-intro{color:var(--muted);font-size:13px;margin:8px 0 18px;line-height:1.55}
+.online-tabs{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:4px;background:#1e1d1a;border:1px solid var(--line);border-radius:10px;margin-bottom:18px}
+.online-tab{border:0;border-radius:7px;background:transparent;color:var(--muted);padding:10px 8px;font-size:12px;font-weight:750}
+.online-tab.active{background:#3a4930;color:#d8edc3;box-shadow:inset 0 0 0 1px #617b49}
+.online-tab-panel{padding:2px 1px 0}
+.online-tab-panel[hidden]{display:none}
+.online-panel-heading{display:flex;align-items:center;gap:12px;margin:2px 0 18px}
+.online-panel-heading strong{display:block;font-size:14px;color:var(--text)}
+.online-panel-heading small{display:block;color:var(--muted);font-size:11px;margin-top:3px;line-height:1.4}
+.online-icon{width:42px;height:42px;display:grid;place-items:center;flex:none;border-radius:12px;background:#34452a;color:#c9e6a8;font-size:23px}
+.online-tab-panel label{margin-bottom:14px}
+.online-tab-panel .btn{margin-top:5px;padding:12px}
+.online-footnote{font-size:11px;line-height:1.5;color:var(--muted);margin:12px 1px 3px}
+.online-connection-notice{display:flex;align-items:flex-start;gap:10px;margin-top:20px;padding:12px;border:1px solid #51452d;border-radius:9px;background:#302a20}
+.online-status-dot{width:9px;height:9px;flex:none;margin-top:4px;border-radius:50%;background:#d7a94b;box-shadow:0 0 0 4px #d7a94b22}
+.online-connection-notice strong{display:block;font-size:12px;color:#e8c982}
+.online-connection-notice small{display:block;font-size:11px;color:#b9ad91;line-height:1.45;margin-top:3px}
+@media(max-width:520px){.online-dialog{padding:17px}.online-tab{font-size:11px;padding:10px 5px}}
+
+
+/* Multiplayer time-control refinement and Stockfish clocks. */
+.online-time-heading{font-size:12px;font-weight:750;color:var(--text);margin:2px 0 8px}
+.online-time-categories{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:4px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;margin-bottom:12px}
+.online-time-category{border:1px solid transparent;border-radius:7px;background:transparent;color:var(--muted);padding:9px 6px;font-size:12px;font-weight:800;cursor:pointer}
+.online-time-category.active{background:#3a4930;color:#d8edc3;border-color:#617b49;box-shadow:0 0 0 1px #617b4933}
+.online-time-options{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.online-time-options label{min-width:0}
+.online-time-options select{width:100%}
+.engine-clock-settings{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.engine-clock-settings label{min-width:0}
+.engine-clock-settings select{width:100%}
+.player-clock{flex:none;min-width:68px;text-align:center;padding:5px 8px;border-radius:7px;background:#282d27;border:1px solid #48533e;color:#e3f5d1;font-variant-numeric:tabular-nums;font-size:15px;font-weight:850;letter-spacing:.3px}
+.player-clock.low-time{background:#482a27;border-color:#a34c43;color:#ffd2cc}
+.player-clock[hidden]{display:none}
+@media(max-width:520px){.online-time-options,.engine-clock-settings{grid-template-columns:1fr 1fr;gap:7px}.player-clock{min-width:59px;padding:4px 5px;font-size:13px}}
+
+
+/* v3.2.34 — player plates and clocks aligned to the board edge */
+.board-column > .player-row {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  margin: 5px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+/* Keep the old row background from extending beyond the individual player plate. */
+body.liquid-glass .board-panel .board-column > .player-row,
+body.light-theme .board-panel .board-column > .player-row {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.board-column > .player-row .player-info-plate {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  box-sizing: border-box;
+  flex: 0 0 56.25%; /* ends at the midpoint of file E */
+  min-width: 0;
+  min-height: 48px;
+  padding: 7px 11px;
+  border: 1px solid rgba(255,255,255,.16);
+  border-radius: 9px;
+  background: rgba(28,35,43,.52);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.10), 0 5px 18px rgba(0,0,0,.10);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+  color: #e5e3de;
+  overflow: hidden;
+}
+.board-column > .player-row .player-info-plate .player-tag {
+  margin-left: auto;
+  flex: none;
+  text-align: right;
+}
+.board-column > .player-row .player-clock {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  align-self: stretch;
+  min-width: 96px;
+  min-height: 48px;
+  margin-left: auto;
+  padding: 7px 13px;
+  border-radius: 9px;
+  font-size: 19px;
+}
+.board-column > .player-row .player-clock[hidden] { display: none; }
+@media (max-width: 520px) {
+  .board-column > .player-row { min-height: 42px; gap: 6px; }
+  .board-column > .player-row .player-info-plate { flex-basis: 56.25%; min-height: 42px; gap: 6px; padding: 5px 7px; }
+  .board-column > .player-row .player-clock { min-width: 76px; min-height: 42px; padding: 5px 7px; font-size: 15px; }
+}
+
+
+/* v3.2.37 — keep the 20px gap on whichever player row is currently above the board. */
+.board-column > .player-row.top-player-row {
+  margin-bottom: 20px;
+}
+
+/* Multiplayer room connection state */
+.online-connection-notice.is-connected{border-color:#405b36;background:#202b1e}
+.online-connection-notice.is-connected .online-status-dot{background:#75c66b;box-shadow:0 0 0 4px #75c66b22}
+.online-connection-notice.is-connected strong{color:#bfe7ad}
+.online-connection-notice.is-error{border-color:#68403a;background:#30211f}
+.online-connection-notice.is-error .online-status-dot{background:#e07868;box-shadow:0 0 0 4px #e0786822}
+.online-connection-notice.is-error strong{color:#f0aaa0}
+.online-room-result{margin-top:14px;padding:14px;border:1px solid #536a42;border-radius:10px;background:#20291d}
+.online-room-result[hidden]{display:none}
+.online-room-code-label{font-size:10px;font-weight:800;letter-spacing:1.2px;color:#a9c692}
+.online-room-code-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:6px}
+.online-room-code-row strong{font-size:25px;letter-spacing:3px;color:#e3f5d1;font-variant-numeric:tabular-nums}
+.online-room-result p{font-size:11px;line-height:1.5;color:var(--muted);margin:10px 0}
+.online-room-result .btn{width:100%;margin-top:5px}
+.online-tab-panel .btn:disabled{opacity:.55;cursor:not-allowed}

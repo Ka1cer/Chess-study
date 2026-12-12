@@ -1326,9 +1326,11 @@
           piece.draggable = false;
           piece.dataset.from = sq;
           piece.addEventListener("pointerdown", event => {
-            // Online play uses click-to-move. Do not let the drag handler
-            // prevent the browser click that selects a piece or destination.
-            if (onlineGameActive) return;
+            // Chess Study uses click-to-move. Keep pointerdown passive so it
+            // cannot cancel the browser click used by the square handler.
+            // Dragging is intentionally disabled; moves are made by clicking
+            // a piece and then its destination square.
+            return;
             const premoveInput = engineMode &&
               appearanceSettings.premovesEnabled !== false &&
               !engineGameEnded &&

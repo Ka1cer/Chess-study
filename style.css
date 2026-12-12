@@ -1521,3 +1521,6 @@ body.light-theme .board-panel .board-column > .player-row {
 .online-room-result p{font-size:11px;line-height:1.5;color:var(--muted);margin:10px 0}
 .online-room-result .btn{width:100%;margin-top:5px}
 .online-tab-panel .btn:disabled{opacity:.55;cursor:not-allowed}
+
+/* v3.3.3 — highlight the player whose online clock is running. */
+.player-clock.active-clock{background:#34452a;border-color:#78965d;box-shadow:0 0 0 1px #78965d55;color:#e8f7d8}

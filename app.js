@@ -2284,6 +2284,7 @@ square.addEventListener("click", event => {
 
   function startEngineGame() {
     closeEngine();
+    stopOnlineClock(true);
     engineMode = true;
     engineGameEnded = false;
     engineColor = $("engineSide").value === "w" ? "b" : "w";
@@ -4350,6 +4351,7 @@ square.addEventListener("click", event => {
     $("resignBtn").addEventListener("click", resignEngineGame);
 
     $("newGameBtn").addEventListener("click", () => {
+      if (!onlineGameActive) stopOnlineClock(true);
       if (engineMode) {
         closeEngine();
         stopEngineClock();

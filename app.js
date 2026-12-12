@@ -2260,6 +2260,19 @@ square.addEventListener("click", event => {
   }
 
   function commitMove(from, to, promotion, inputMethod = "click") {
+    if (onlineGameActive && !onlineApplyingRemoteMove) {
+      const expectedColor = onlineRoomRole === "white" ? "w" : "b";
+      if (game.turn() !== expectedColor) {
+        notify("Сейчас ход соперника.");
+        return;
+      }
+      if (!onlineSocket?.connected) {
+        notify("Нет соединения с сервером. Ход не отправлен.");
+        return;
+      }
+      onlineSocket.emit("room:move", { from, to, promotion });
+      return;
+    }
     if (engineMode && (engineGameEnded || isCompletedPosition() || engineThinking || game.turn() === engineColor || cursor !== history.length)) return;
 
     nextMoveAnimationMode = inputMethod === "drag" ? "none" : "default";
@@ -3875,6 +3888,9 @@ square.addEventListener("click", event => {
     let onlineRoomCode = null;
     let onlineRoomRole = null;
     let onlineSocketReady = false;
+    let onlineGameActive = false;
+    let onlineApplyingRemoteMove = false;
+    let onlineExpectedPly = 0;
     const onlineNotice = $("onlineConnectionNotice");
     const onlineCreateButton = $("onlineCreateRoomBtn");
     const onlineJoinButton = $("onlineJoinRoomBtn");
@@ -3939,26 +3955,86 @@ square.addEventListener("click", event => {
           setOnlineNotice("Не удалось подключиться", error?.message || "Сервер временно недоступен.", "error");
           setOnlineBusy(true);
         });
+        const onlineColorLabel = color => color === "white" ? "белые" : color === "black" ? "чёрные" : "не назначен";
+        const updateOnlineRoomPlayers = colors => {
+          const playerColors = colors && typeof colors === "object" ? colors : {};
+          const ownColor = playerColors[onlineSocket.id] || onlineRoomRole;
+          if (ownColor) onlineRoomRole = ownColor;
+          const opponentColor = ownColor === "white" ? "black" : ownColor === "black" ? "white" : null;
+          $("onlineRoomStateText").textContent = opponentColor
+            ? `Твой цвет: ${onlineColorLabel(ownColor)}. Соперник: ${onlineColorLabel(opponentColor)}. Оба игрока в комнате.`
+            : `Твой цвет: ${onlineColorLabel(ownColor)}. Ожидаем соперника.`;
+        };
         onlineSocket.on("room:created", data => {
           showOnlineRoom(data.code, data.color, data.status || "waiting");
-          setOnlineNotice("Комната создана", `Твой цвет: ${data.color === "white" ? "белые" : "чёрные"}. Ожидаем соперника.`, "ok");
+          $("onlineRoomStateText").textContent = `Твой цвет: ${onlineColorLabel(data.color)}. Ожидаем соперника.`;
+          setOnlineNotice("Комната создана", `Твой цвет: ${onlineColorLabel(data.color)}. Ожидаем соперника.`, "ok");
         });
         onlineSocket.on("room:joined", data => {
           showOnlineRoom(data.code, data.color, data.status || "ready");
-          setOnlineNotice("Ты присоединился к комнате", `Твой цвет: ${data.color === "white" ? "белые" : "чёрные"}.`, "ok");
+          updateOnlineRoomPlayers(data.colors);
+          setOnlineNotice("Ты присоединился к комнате", `Твой цвет: ${onlineColorLabel(data.color)}.`, "ok");
         });
         onlineSocket.on("room:player-joined", data => {
-          const ownColor = data?.colors?.[onlineSocket.id] || onlineRoomRole;
-          if (ownColor) onlineRoomRole = ownColor;
-          $("onlineRoomStateText").textContent = `Соперник подключился! Твой цвет: ${ownColor === "white" ? "белые" : ownColor === "black" ? "чёрные" : "назначен"}. Оба игрока в комнате.`;
+          updateOnlineRoomPlayers(data?.colors);
           setOnlineNotice("Соперник подключился", "Комната готова к следующему этапу — запуску партии.", "ok");
           notify("Друг подключился к комнате!");
         });
+        onlineSocket.on("game:start", data => {
+          onlineGameActive = true;
+          onlineExpectedPly = Number(data?.ply) || 0;
+          onlineApplyingRemoteMove = true;
+          resetGame();
+          onlineApplyingRemoteMove = false;
+          $("onlineRoomStateText").textContent = "Партия началась! Белые ходят первыми.";
+          setOnlineNotice("Партия началась", "Белые ходят первыми. Ходы передаются автоматически.", "ok");
+          notify("Онлайн-партия началась!");
+        });
+        onlineSocket.on("game:move", data => {
+          if (!onlineGameActive || !data?.move || Number(data.ply) !== onlineExpectedPly + 1) return;
+          let move = null;
+          try {
+            onlineApplyingRemoteMove = true;
+            move = game.move({
+              from: data.move.from,
+              to: data.move.to,
+              promotion: data.move.promotion || "q"
+            });
+          } catch {}
+          if (!move) {
+            onlineApplyingRemoteMove = false;
+            onlineGameActive = false;
+            setOnlineNotice("Ошибка синхронизации", "Сервер прислал ход, который не подходит к текущей позиции.", "error");
+            notify("Ошибка синхронизации партии.");
+            return;
+          }
+          const recorded = moveTree.addMove(currentNode, move);
+          currentNode = recorded.node;
+          setActiveLeafFromNode(currentNode);
+          cursor = moveTree.getNodePath(currentNode).length;
+          onlineExpectedPly = Number(data.ply);
+          selected = null;
+          legalTargets = [];
+          playMoveSound(move);
+          goTo(cursor);
+          updateEngineEndUI();
+          onlineApplyingRemoteMove = false;
+          $("onlineRoomStateText").textContent = `Ход ${onlineExpectedPly}. Сейчас ходят ${data.turn === "white" ? "белые" : "чёрные"}.`;
+        });
+        onlineSocket.on("game:move-rejected", data => {
+          notify(data?.message || "Сервер отклонил ход.");
+          setOnlineNotice("Ход не принят", data?.message || "Проверь соединение и очередь хода.", "error");
+        });
         onlineSocket.on("room:player-left", data => {
+          onlineGameActive = false;
           $("onlineRoomStateText").textContent = data?.message || "Соперник отключился. Можно пригласить другого игрока.";
           setOnlineNotice("Соперник отключился", "Комната ожидает второго игрока.", "error");
         });
-        onlineSocket.on("room:left", () => clearOnlineRoom("Ты покинул комнату."));
+        onlineSocket.on("room:left", () => {
+          onlineGameActive = false;
+          onlineExpectedPly = 0;
+          clearOnlineRoom("Ты покинул комнату.");
+        });
         onlineSocket.on("room:error", data => {
           setOnlineBusy(false);
           const message = data?.message || "Ошибка комнаты.";
@@ -3993,23 +4069,46 @@ square.addEventListener("click", event => {
     $("onlineRoomCodeInput").addEventListener("keydown", event => {
       if (event.key === "Enter") joinOnlineRoom($("onlineRoomCodeInput").value);
     });
-    $("onlineCopyInviteBtn").addEventListener("click", async () => {
-      if (!onlineRoomCode) return;
-      const inviteUrl = `${location.origin}${location.pathname}?room=${encodeURIComponent(onlineRoomCode)}`;
+    const copyOnlineText = async (value, successMessage) => {
       try {
-        await navigator.clipboard.writeText(inviteUrl);
-        notify("Ссылка-приглашение скопирована.");
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(value);
+        } else {
+          throw new Error("Clipboard API unavailable");
+        }
+        notify(successMessage);
       } catch {
         const fallback = document.createElement("textarea");
-        fallback.value = inviteUrl;
+        fallback.value = value;
+        fallback.setAttribute("readonly", "");
         fallback.style.position = "fixed";
         fallback.style.opacity = "0";
         document.body.appendChild(fallback);
         fallback.select();
         const copied = document.execCommand("copy");
         fallback.remove();
-        notify(copied ? "Ссылка-приглашение скопирована." : "Код комнаты: " + onlineRoomCode);
+        notify(copied ? successMessage : "Не удалось скопировать. Выдели текст и скопируй вручную.");
       }
+    };
+    $("onlineCopyCodeBtn").addEventListener("click", async () => {
+      const code = $("onlineRoomCodeValue")?.textContent?.trim() || onlineRoomCode;
+      if (!code || code === "------") {
+        notify("Код комнаты пока не создан.");
+        return;
+      }
+      try {
+        if (!navigator.clipboard || !window.isSecureContext) throw new Error("Clipboard API unavailable");
+        await navigator.clipboard.writeText(code);
+        notify("Код комнаты скопирован: " + code);
+      } catch (error) {
+        const manualCopy = window.prompt("Скопируй код комнаты:", code);
+        if (manualCopy !== null) notify("Код комнаты: " + code);
+      }
+    });
+    $("onlineCopyInviteBtn").addEventListener("click", () => {
+      if (!onlineRoomCode) return;
+      const inviteUrl = `${location.origin}${location.pathname}?room=${encodeURIComponent(onlineRoomCode)}`;
+      copyOnlineText(inviteUrl, "Ссылка-приглашение скопирована.");
     });
     $("onlineLeaveRoomBtn").addEventListener("click", () => {
       if (onlineSocket?.connected && onlineRoomCode) onlineSocket.emit("room:leave");

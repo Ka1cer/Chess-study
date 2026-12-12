@@ -1334,44 +1334,18 @@
             if (event.button !== 0 || activePointerDrag ||
                 (pieceAtSquare.color !== game.turn() && !premoveInput)) return;
 
-            if (selected === sq) {
-              event.preventDefault();
-              const annotations = getCurrentAnnotations();
-              if (annotations.arrows.length || Object.keys(annotations.squares).length) clearCurrentAnnotations();
-              selected = null;
-              legalTargets = [];
-              suppressNextSquareClick = true;
-              setTimeout(() => { suppressNextSquareClick = false; }, 0);
-              renderBoard();
-              return;
-            }
-
-            event.preventDefault();
-            dragFrom = sq;
-            selected = sq;
-            legalTargets = premoveInput ? [] : game.moves({ square: sq, verbose: true }).map(move => move.to);
-            const rect = piece.getBoundingClientRect();
-            const floating = piece;
-            floating.classList.add("piece-dragging");
-            floating.style.position = "fixed";
-            floating.style.left = `${event.clientX - rect.width / 2}px`;
-            floating.style.top = `${event.clientY - rect.height / 2}px`;
-            floating.style.width = `${rect.width}px`;
-            floating.style.height = `${rect.height}px`;
-            floating.style.margin = "0";
-            floating.style.zIndex = "99999";
-            floating.style.pointerEvents = "none";
-            floating.style.transform = "none";
-            document.body.appendChild(floating);
-            activePointerDrag = { from: sq, pointerId: event.pointerId, element: floating };
-            renderBoard();
-            floating.style.position = "fixed";
-            floating.style.left = `${event.clientX - rect.width / 2}px`;
-            floating.style.top = `${event.clientY - rect.height / 2}px`;
-            floating.style.width = `${rect.width}px`;
-            floating.style.height = `${rect.height}px`;
-            floating.style.zIndex = "99999";
-            floating.style.pointerEvents = "none";
+            // Do not cancel or move the element on pointerdown: a normal click
+            // must reach the square's click handler. Dragging starts only after
+            // the pointer has moved beyond the small movement threshold.
+            activePointerDrag = {
+              from: sq,
+              pointerId: event.pointerId,
+              element: piece,
+              startX: event.clientX,
+              startY: event.clientY,
+              dragging: false,
+              premoveInput
+            };
           });
           if (activePointerDrag && activePointerDrag.from === sq) piece.style.visibility = "hidden";
           square.appendChild(piece);
@@ -1454,10 +1428,18 @@ square.addEventListener("click", event => {
     if (!activePointerDrag || (event && event.pointerId !== activePointerDrag.pointerId)) return;
     const drag = activePointerDrag;
     activePointerDrag = null;
+
+    // A press without meaningful movement is an ordinary click. Let the
+    // browser's click event reach the square handler unchanged.
+    if (!drag.dragging) {
+      dragFrom = null;
+      return;
+    }
+
     dragFrom = null;
     drag.element.remove();
     suppressNextSquareClick = true;
-    setTimeout(() => { suppressNextSquareClick = false; }, 0);
+    setTimeout(() => { suppressNextSquareClick = false; }, 250);
     if (!cancelled && event) {
       const target = document.elementFromPoint(event.clientX, event.clientY);
       const square = target && target.closest ? target.closest(".square") : null;
@@ -1475,8 +1457,46 @@ square.addEventListener("click", event => {
 
   document.addEventListener("pointermove", event => {
     if (!activePointerDrag || event.pointerId !== activePointerDrag.pointerId) return;
+    const drag = activePointerDrag;
+
+    if (!drag.dragging) {
+      const dx = event.clientX - drag.startX;
+      const dy = event.clientY - drag.startY;
+      if (Math.hypot(dx, dy) < 7) return;
+
+      drag.dragging = true;
+      dragFrom = drag.from;
+      selected = drag.from;
+      legalTargets = drag.premoveInput
+        ? []
+        : game.moves({ square: drag.from, verbose: true }).map(move => move.to);
+
+      const rect = drag.element.getBoundingClientRect();
+      const floating = drag.element;
+      floating.classList.add("piece-dragging");
+      floating.style.position = "fixed";
+      floating.style.left = `${event.clientX - rect.width / 2}px`;
+      floating.style.top = `${event.clientY - rect.height / 2}px`;
+      floating.style.width = `${rect.width}px`;
+      floating.style.height = `${rect.height}px`;
+      floating.style.margin = "0";
+      floating.style.zIndex = "99999";
+      floating.style.pointerEvents = "none";
+      floating.style.transform = "none";
+      document.body.appendChild(floating);
+      renderBoard();
+      floating.style.position = "fixed";
+      floating.style.left = `${event.clientX - rect.width / 2}px`;
+      floating.style.top = `${event.clientY - rect.height / 2}px`;
+      floating.style.width = `${rect.width}px`;
+      floating.style.height = `${rect.height}px`;
+      floating.style.zIndex = "99999";
+      floating.style.pointerEvents = "none";
+      return;
+    }
+
     event.preventDefault();
-    const el = activePointerDrag.element;
+    const el = drag.element;
     el.style.left = `${event.clientX - el.offsetWidth / 2}px`;
     el.style.top = `${event.clientY - el.offsetHeight / 2}px`;
   }, { passive: false });
@@ -1524,6 +1544,13 @@ square.addEventListener("click", event => {
     }
 
 
+
+    if (selected === sq) {
+      selected = null;
+      legalTargets = [];
+      renderBoard();
+      return;
+    }
 
     if (piece && piece.color === game.turn()) {
 

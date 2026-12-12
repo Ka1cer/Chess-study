@@ -3943,8 +3943,8 @@ square.addEventListener("click", event => {
         const updateOnlineRoomPlayers = colors => {
           const playerColors = colors && typeof colors === "object" ? colors : {};
           const ownColor = playerColors[onlineSocket.id] || onlineRoomRole;
-          const opponentColor = Object.entries(playerColors).find(([socketId]) => socketId !== onlineSocket.id)?.[1] || null;
           if (ownColor) onlineRoomRole = ownColor;
+          const opponentColor = ownColor === "white" ? "black" : ownColor === "black" ? "white" : null;
           $("onlineRoomStateText").textContent = opponentColor
             ? `Твой цвет: ${onlineColorLabel(ownColor)}. Соперник: ${onlineColorLabel(opponentColor)}. Оба игрока в комнате.`
             : `Твой цвет: ${onlineColorLabel(ownColor)}. Ожидаем соперника.`;
@@ -4003,23 +4003,34 @@ square.addEventListener("click", event => {
     $("onlineRoomCodeInput").addEventListener("keydown", event => {
       if (event.key === "Enter") joinOnlineRoom($("onlineRoomCodeInput").value);
     });
-    $("onlineCopyInviteBtn").addEventListener("click", async () => {
-      if (!onlineRoomCode) return;
-      const inviteUrl = `${location.origin}${location.pathname}?room=${encodeURIComponent(onlineRoomCode)}`;
+    const copyOnlineText = async (value, successMessage) => {
       try {
-        await navigator.clipboard.writeText(inviteUrl);
-        notify("Ссылка-приглашение скопирована.");
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(value);
+        } else {
+          throw new Error("Clipboard API unavailable");
+        }
+        notify(successMessage);
       } catch {
         const fallback = document.createElement("textarea");
-        fallback.value = inviteUrl;
+        fallback.value = value;
+        fallback.setAttribute("readonly", "");
         fallback.style.position = "fixed";
         fallback.style.opacity = "0";
         document.body.appendChild(fallback);
         fallback.select();
         const copied = document.execCommand("copy");
         fallback.remove();
-        notify(copied ? "Ссылка-приглашение скопирована." : "Код комнаты: " + onlineRoomCode);
+        notify(copied ? successMessage : "Не удалось скопировать. Выдели текст и скопируй вручную.");
       }
+    };
+    $("onlineCopyCodeBtn").addEventListener("click", () => {
+      if (onlineRoomCode) copyOnlineText(onlineRoomCode, "Код комнаты скопирован.");
+    });
+    $("onlineCopyInviteBtn").addEventListener("click", () => {
+      if (!onlineRoomCode) return;
+      const inviteUrl = `${location.origin}${location.pathname}?room=${encodeURIComponent(onlineRoomCode)}`;
+      copyOnlineText(inviteUrl, "Ссылка-приглашение скопирована.");
     });
     $("onlineLeaveRoomBtn").addEventListener("click", () => {
       if (onlineSocket?.connected && onlineRoomCode) onlineSocket.emit("room:leave");

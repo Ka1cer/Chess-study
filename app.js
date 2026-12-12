@@ -3939,18 +3939,28 @@ square.addEventListener("click", event => {
           setOnlineNotice("Не удалось подключиться", error?.message || "Сервер временно недоступен.", "error");
           setOnlineBusy(true);
         });
+        const onlineColorLabel = color => color === "white" ? "белые" : color === "black" ? "чёрные" : "не назначен";
+        const updateOnlineRoomPlayers = colors => {
+          const playerColors = colors && typeof colors === "object" ? colors : {};
+          const ownColor = playerColors[onlineSocket.id] || onlineRoomRole;
+          const opponentColor = Object.entries(playerColors).find(([socketId]) => socketId !== onlineSocket.id)?.[1] || null;
+          if (ownColor) onlineRoomRole = ownColor;
+          $("onlineRoomStateText").textContent = opponentColor
+            ? `Твой цвет: ${onlineColorLabel(ownColor)}. Соперник: ${onlineColorLabel(opponentColor)}. Оба игрока в комнате.`
+            : `Твой цвет: ${onlineColorLabel(ownColor)}. Ожидаем соперника.`;
+        };
         onlineSocket.on("room:created", data => {
           showOnlineRoom(data.code, data.color, data.status || "waiting");
-          setOnlineNotice("Комната создана", `Твой цвет: ${data.color === "white" ? "белые" : "чёрные"}. Ожидаем соперника.`, "ok");
+          $("onlineRoomStateText").textContent = `Твой цвет: ${onlineColorLabel(data.color)}. Ожидаем соперника.`;
+          setOnlineNotice("Комната создана", `Твой цвет: ${onlineColorLabel(data.color)}. Ожидаем соперника.`, "ok");
         });
         onlineSocket.on("room:joined", data => {
           showOnlineRoom(data.code, data.color, data.status || "ready");
-          setOnlineNotice("Ты присоединился к комнате", `Твой цвет: ${data.color === "white" ? "белые" : "чёрные"}.`, "ok");
+          updateOnlineRoomPlayers(data.colors);
+          setOnlineNotice("Ты присоединился к комнате", `Твой цвет: ${onlineColorLabel(data.color)}.`, "ok");
         });
         onlineSocket.on("room:player-joined", data => {
-          const ownColor = data?.colors?.[onlineSocket.id] || onlineRoomRole;
-          if (ownColor) onlineRoomRole = ownColor;
-          $("onlineRoomStateText").textContent = `Соперник подключился! Твой цвет: ${ownColor === "white" ? "белые" : ownColor === "black" ? "чёрные" : "назначен"}. Оба игрока в комнате.`;
+          updateOnlineRoomPlayers(data?.colors);
           setOnlineNotice("Соперник подключился", "Комната готова к следующему этапу — запуску партии.", "ok");
           notify("Друг подключился к комнате!");
         });

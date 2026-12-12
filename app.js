@@ -1326,6 +1326,9 @@
           piece.draggable = false;
           piece.dataset.from = sq;
           piece.addEventListener("pointerdown", event => {
+            // Online play uses click-to-move. Do not let the drag handler
+            // prevent the browser click that selects a piece or destination.
+            if (onlineGameActive) return;
             const premoveInput = engineMode &&
               appearanceSettings.premovesEnabled !== false &&
               !engineGameEnded &&

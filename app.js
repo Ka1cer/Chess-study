@@ -3984,6 +3984,7 @@ square.addEventListener("click", event => {
           onlineGameActive = true;
           onlineExpectedPly = Number(data?.ply) || 0;
           onlineApplyingRemoteMove = true;
+          flipped = onlineRoomRole === "black";
           resetGame();
           onlineApplyingRemoteMove = false;
           $("onlineRoomStateText").textContent = "Партия началась! Белые ходят первыми.";

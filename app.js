@@ -4024,8 +4024,20 @@ square.addEventListener("click", event => {
         notify(copied ? successMessage : "Не удалось скопировать. Выдели текст и скопируй вручную.");
       }
     };
-    $("onlineCopyCodeBtn").addEventListener("click", () => {
-      if (onlineRoomCode) copyOnlineText(onlineRoomCode, "Код комнаты скопирован.");
+    $("onlineCopyCodeBtn").addEventListener("click", async () => {
+      const code = $("onlineRoomCodeValue")?.textContent?.trim() || onlineRoomCode;
+      if (!code || code === "------") {
+        notify("Код комнаты пока не создан.");
+        return;
+      }
+      try {
+        if (!navigator.clipboard || !window.isSecureContext) throw new Error("Clipboard API unavailable");
+        await navigator.clipboard.writeText(code);
+        notify("Код комнаты скопирован: " + code);
+      } catch (error) {
+        const manualCopy = window.prompt("Скопируй код комнаты:", code);
+        if (manualCopy !== null) notify("Код комнаты: " + code);
+      }
     });
     $("onlineCopyInviteBtn").addEventListener("click", () => {
       if (!onlineRoomCode) return;

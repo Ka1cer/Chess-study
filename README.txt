@@ -134,3 +134,11 @@ v3.2.32
 - Fixed line switching from any move inside a variation, not only from the first move at the branching point.
 - Context-menu actions now locate the nearest branching point on the selected move path and reorder the entire continuation there.
 - Preserves nested variations and the full continuation when promoting or demoting a line.
+
+
+Chess Study v3.2.40 — Online Color Selection
+- Added color preference for both room creator and invited player: White, Black, or Random.
+- Random color is assigned by the server so both players cannot receive the same color.
+- If the requested color is already taken, the server reports a conflict and the player can choose another option.
+- Existing room creation, invite links, and room-code joining are preserved.
+- This update prepares room setup; live move synchronization and game clocks are not included yet.

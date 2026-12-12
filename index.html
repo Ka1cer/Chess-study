@@ -266,17 +266,28 @@
           <select id="onlineIncrement"><option value="0">Без добавления</option><option value="1" selected>+1 секунда</option><option value="2">+2 секунды</option><option value="3">+3 секунды</option><option value="5">+5 секунд</option><option value="10">+10 секунд</option></select>
         </label>
       </div>
-      <label>Выбрать цвет
-        <select id="onlineColorChoice" disabled><option value="white">Создатель — белыми</option></select>
+      <label>Твой цвет
+        <select id="onlineColorChoice">
+          <option value="white">Белыми</option>
+          <option value="black">Чёрными</option>
+          <option value="random" selected>Случайный цвет</option>
+        </select>
       </label>
-      <p class="online-footnote">На первом этапе создатель комнаты играет белыми, приглашённый игрок — чёрными. Настройки времени подключим вместе с запуском партии.</p>
+      <p class="online-footnote">Выбери белые, чёрные или случайный цвет. Соперник сможет выбрать любой свободный цвет.</p>
       <button id="onlineCreateRoomBtn" class="btn primary full" type="button">Создать комнату</button>
       <p class="online-footnote">После создания появятся код комнаты и ссылка-приглашение.</p>
     </div>
     <div id="onlineJoinPanel" class="online-tab-panel" hidden>
       <div class="online-panel-heading"><span class="online-icon">⇥</span><div><strong>Войти в комнату</strong><small>Введи код, который отправил тебе друг.</small></div></div>
       <label>Код комнаты
-        <input id="onlineRoomCodeInput" type="text" maxlength="12" placeholder="Например, A7K92F" autocomplete="off" spellcheck="false">
+        <input id="onlineRoomCodeInput" type="text" maxlength="12" placeholder="Например, 483921" autocomplete="off" spellcheck="false">
+      </label>
+      <label>Твой цвет
+        <select id="onlineJoinColorChoice">
+          <option value="white">Белыми</option>
+          <option value="black">Чёрными</option>
+          <option value="random" selected>Случайный цвет</option>
+        </select>
       </label>
       <button id="onlineJoinRoomBtn" class="btn primary full" type="button">Присоединиться</button>
       <p class="online-footnote">Если друг прислал ссылку, просто открой её — Chess Study автоматически найдёт комнату.</p>

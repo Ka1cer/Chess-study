@@ -3940,15 +3940,17 @@ square.addEventListener("click", event => {
           setOnlineBusy(true);
         });
         onlineSocket.on("room:created", data => {
-          showOnlineRoom(data.code, data.color || "white", data.status || "waiting");
-          setOnlineNotice("Комната создана", "Ожидаем подключения второго игрока.", "ok");
+          showOnlineRoom(data.code, data.color, data.status || "waiting");
+          setOnlineNotice("Комната создана", `Твой цвет: ${data.color === "white" ? "белые" : "чёрные"}. Ожидаем соперника.`, "ok");
         });
         onlineSocket.on("room:joined", data => {
-          showOnlineRoom(data.code, data.color || "black", data.status || "ready");
-          setOnlineNotice("Ты присоединился к комнате", "Оба игрока подключены.", "ok");
+          showOnlineRoom(data.code, data.color, data.status || "ready");
+          setOnlineNotice("Ты присоединился к комнате", `Твой цвет: ${data.color === "white" ? "белые" : "чёрные"}.`, "ok");
         });
-        onlineSocket.on("room:player-joined", () => {
-          $("onlineRoomStateText").textContent = "Соперник подключился! Оба игрока в комнате.";
+        onlineSocket.on("room:player-joined", data => {
+          const ownColor = data?.colors?.[onlineSocket.id] || onlineRoomRole;
+          if (ownColor) onlineRoomRole = ownColor;
+          $("onlineRoomStateText").textContent = `Соперник подключился! Твой цвет: ${ownColor === "white" ? "белые" : ownColor === "black" ? "чёрные" : "назначен"}. Оба игрока в комнате.`;
           setOnlineNotice("Соперник подключился", "Комната готова к следующему этапу — запуску партии.", "ok");
           notify("Друг подключился к комнате!");
         });
@@ -3959,8 +3961,9 @@ square.addEventListener("click", event => {
         onlineSocket.on("room:left", () => clearOnlineRoom("Ты покинул комнату."));
         onlineSocket.on("room:error", data => {
           setOnlineBusy(false);
-          notify(data?.message || "Ошибка комнаты.");
-          setOnlineNotice("Ошибка комнаты", data?.message || "Не удалось выполнить действие.", "error");
+          const message = data?.message || "Ошибка комнаты.";
+          notify(message);
+          setOnlineNotice(data?.code === "COLOR_TAKEN" ? "Этот цвет уже занят" : "Ошибка комнаты", message, "error");
         });
       }
       if (!onlineSocket.connected) {
@@ -3977,14 +3980,14 @@ square.addEventListener("click", event => {
         return;
       }
       setOnlineBusy(true);
-      onlineSocket.emit("room:join", { code: cleanCode });
+      onlineSocket.emit("room:join", { code: cleanCode, colorPreference: $("onlineJoinColorChoice").value });
     };
     $("playOnlineOpenBtn").addEventListener("click", () => connectOnlineSocket());
     onlineCreateButton.addEventListener("click", () => {
       if (!onlineSocketReady || !onlineSocket?.connected) { connectOnlineSocket(); notify("Подключаемся к серверу. Попробуй ещё раз через несколько секунд."); return; }
       if (onlineRoomCode) return;
       setOnlineBusy(true);
-      onlineSocket.emit("room:create");
+      onlineSocket.emit("room:create", { colorPreference: $("onlineColorChoice").value });
     });
     onlineJoinButton.addEventListener("click", () => joinOnlineRoom($("onlineRoomCodeInput").value));
     $("onlineRoomCodeInput").addEventListener("keydown", event => {
